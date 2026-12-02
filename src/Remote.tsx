@@ -251,7 +251,9 @@ export default function Remote() {
 
       <footer className="foot">
         <span>{last ? `Enviado: ${last}` : 'Arrastra para mover el puntero'}</span>
-        <span className="host">sala {config.s}</span>
+        <span className="host">
+          sala {config.s} · build {__COMMIT__}
+        </span>
       </footer>
     </main>
   )
