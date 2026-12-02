@@ -1,37 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { createClient } from '@supabase/supabase-js'
-import type { RealtimeChannel } from '@supabase/supabase-js'
 import { APPS } from './apps'
+import { rememberRoom, rememberedRoom, startRoom } from './room'
+import type { Command, Room } from './room'
 
 type Mode = 'touch' | 'keys' | 'apps'
 type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Backspace' | ' '
-type Config = { s: string; u: string; k: string }
-
-const STORE = 'salon.mando'
+type Config = { s: string }
 
 function readConfig(): Config | null {
   const params = new URLSearchParams(window.location.search)
   const s = params.get('s')
-  const u = params.get('u')
-  const k = params.get('k')
-  if (s && u && k) {
-    const config = { s, u, k }
-    localStorage.setItem(STORE, JSON.stringify(config))
+  if (s && /^[a-z0-9]{8,20}$/.test(s)) {
+    rememberRoom(s)
     window.history.replaceState({}, '', window.location.pathname)
-    return config
+    return { s }
   }
-  try {
-    const raw = localStorage.getItem(STORE)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<Config>
-    if (typeof parsed.s !== 'string' || typeof parsed.u !== 'string' || typeof parsed.k !== 'string') {
-      return null
-    }
-    return { s: parsed.s, u: parsed.u, k: parsed.k }
-  } catch {
-    return null
-  }
+  const room = rememberedRoom()
+  return room ? { s: room } : null
 }
 
 export default function Remote() {
@@ -42,7 +28,7 @@ export default function Remote() {
   const [last, setLast] = useState('')
   const [playing, setPlaying] = useState<boolean | null>(null)
 
-  const channelRef = useRef<RealtimeChannel | null>(null)
+  const roomRef = useRef<Room | null>(null)
   const buffer = useRef({ dx: 0, dy: 0 })
   const timer = useRef<number | null>(null)
   const moved = useRef(0)
@@ -51,32 +37,19 @@ export default function Remote() {
 
   useEffect(() => {
     if (!config) return
-    const client = createClient(config.u, config.k, {
-      realtime: { params: { eventsPerSecond: 40 } },
-      auth: { persistSession: false },
+    const session = startRoom('mando', config.s, {
+      onLive: setOnline,
+      onState: setPlaying,
     })
-    const channel = client.channel(`salon-${config.s}`, {
-      config: { presence: { key: `mando-${Math.random().toString(36).slice(2, 8)}` } },
-    })
-    channelRef.current = channel
-    channel.on('broadcast', { event: 'play' }, ({ payload }) => {
-      const on = (payload as { on?: boolean } | null)?.on
-      if (typeof on === 'boolean') setPlaying(on)
-    })
-    channel.subscribe((status) => {
-      setOnline(status === 'SUBSCRIBED')
-      if (status === 'SUBSCRIBED') void channel.track({ role: 'remote', at: Date.now() })
-    })
+    roomRef.current = session
     return () => {
-      void client.removeChannel(channel)
-      channelRef.current = null
+      roomRef.current = null
+      session.close()
     }
   }, [config])
 
-  const send = useCallback((payload: Record<string, unknown>) => {
-    const channel = channelRef.current
-    if (!channel) return
-    void channel.send({ type: 'broadcast', event: 'cmd', payload })
+  const send = useCallback((command: Command) => {
+    roomRef.current?.send(command)
   }, [])
 
   const flush = useCallback(() => {
@@ -161,8 +134,8 @@ export default function Remote() {
         <p className="brand">Salón · mando</p>
         <h1>Escanea el QR</h1>
         <p className="copy">
-          Abre el código que sale en el panel. Trae la sala y la configuración: este mando no necesita
-          instalar nada ni estar en la misma wifi.
+          Abre el código que sale en el panel. Solo trae la sala: este mando no necesita instalar
+          nada, ni cuenta, ni estar en la misma wifi.
         </p>
       </main>
     )
