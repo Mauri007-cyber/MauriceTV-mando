@@ -39,6 +39,8 @@ export default function Remote() {
   const [diag, setDiag] = useState('P2P: arrancando')
   const [draft, setDraft] = useState('')
   const [sens, setSens] = useState(readSens)
+  // Las mismas letras del arranque de la tele, al abrir el mando.
+  const [intro, setIntro] = useState(true)
 
   const roomRef = useRef<Room | null>(null)
   const knobRef = useRef<HTMLSpanElement | null>(null)
@@ -61,6 +63,11 @@ export default function Remote() {
       session.close()
     }
   }, [config])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIntro(false), 3000)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   const send = useCallback((command: Command) => {
     roomRef.current?.send(command)
@@ -176,7 +183,10 @@ export default function Remote() {
   if (!config) {
     return (
       <main className="remote remote--empty">
-        <p className="brand">MauriceTV · mando</p>
+        <p className="brandline">
+          <span className="wordmark">MauriceTV</span>
+          <span className="brand">mando</span>
+        </p>
         <h1>Escanea el QR</h1>
         <p className="copy">
           Abre el código que sale en el panel. Solo trae la sala: este mando no necesita instalar
@@ -189,7 +199,10 @@ export default function Remote() {
   return (
     <main className="remote">
       <header className="head">
-        <p className="brand">MauriceTV · mando</p>
+        <p className="brandline">
+          <span className="wordmark">MauriceTV</span>
+          <span className="brand">mando</span>
+        </p>
         <div className={`status${online ? ' is-on' : ''}`}>
           <span className="dot" />
           {online ? 'Enlazado' : 'Conectando'}
@@ -358,6 +371,13 @@ export default function Remote() {
         </span>
         <span>{diag}</span>
       </footer>
+
+      {intro && (
+        <div className="intro" aria-hidden="true">
+          <strong className="intro-word">MauriceTV</strong>
+          <span className="intro-line" />
+        </div>
+      )}
     </main>
   )
 }

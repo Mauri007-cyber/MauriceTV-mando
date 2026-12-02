@@ -2,9 +2,11 @@
   --bg: #04050c;
   --ink: #eef2f8;
   --muted: #97a3b6;
-  --faint: #5b6678;
+  --faint: #7a879c;
   --cyan: #5ee7ff;
-  --line: rgba(255, 255, 255, 0.1);
+  --magenta: #ff4fd8;
+  --line: rgba(255, 255, 255, 0.09);
+  --glass: rgba(255, 255, 255, 0.04);
   --font: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
 }
@@ -22,8 +24,9 @@ body,
 
 body {
   background:
-    radial-gradient(70% 40% at 15% 0%, rgba(94, 231, 255, 0.16), transparent 70%),
-    radial-gradient(60% 40% at 90% 8%, rgba(255, 79, 216, 0.12), transparent 70%),
+    radial-gradient(60% 50% at 12% 10%, rgba(94, 231, 255, 0.16), transparent 70%),
+    radial-gradient(50% 50% at 88% 18%, rgba(255, 79, 216, 0.12), transparent 72%),
+    radial-gradient(70% 60% at 60% 110%, rgba(94, 231, 255, 0.08), transparent 70%),
     var(--bg);
   color: var(--ink);
   font-family: var(--font);
@@ -66,18 +69,39 @@ button {
 
 .head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
 }
 
+/* Las mismas letras del arranque y de la cabecera del panel. */
+.brandline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+}
+
+.wordmark {
+  font-size: clamp(19px, 5.6vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  background: linear-gradient(100deg, #fff, var(--cyan) 55%, var(--magenta));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .brand {
   margin: 0;
+  padding-top: 2px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: var(--cyan);
+  color: var(--faint);
 }
 
 .status {
@@ -87,6 +111,7 @@ button {
   padding: 6px 11px;
   border-radius: 999px;
   border: 1px solid var(--line);
+  background: var(--glass);
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.1em;
@@ -118,13 +143,13 @@ button {
   padding: 4px;
   border-radius: 13px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--glass);
 }
 
 .tab {
   min-height: 44px;
   padding: 10px 0;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
@@ -134,6 +159,7 @@ button {
 
 .tab.is-on {
   color: #04050c;
+  border-color: transparent;
   background: linear-gradient(120deg, var(--cyan), #9ef4ff);
 }
 
@@ -145,7 +171,7 @@ button {
   border: 1px solid var(--line);
   background:
     radial-gradient(circle at 50% 50%, rgba(94, 231, 255, 0.08), transparent 62%),
-    rgba(255, 255, 255, 0.025);
+    var(--glass);
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -227,7 +253,7 @@ button {
 .key {
   border-radius: 14px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--glass);
   font-size: 20px;
 }
 
@@ -283,7 +309,7 @@ button {
   padding: 0 12px;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--glass);
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
@@ -330,7 +356,7 @@ button {
   min-height: 46px;
   border-radius: 11px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--glass);
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
@@ -393,7 +419,7 @@ button {
   padding: 13px 0;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--glass);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
@@ -436,4 +462,84 @@ button {
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--muted);
+}
+
+/* El arranque del mando, con las mismas letras que la tele. */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  pointer-events: none;
+  background:
+    radial-gradient(55% 45% at 50% 45%, rgba(94, 231, 255, 0.14), transparent 70%),
+    var(--bg);
+  animation: intro-hide 2.9s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.intro-word {
+  font-size: clamp(52px, 16vw, 96px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  background: linear-gradient(100deg, #fff, var(--cyan) 55%, var(--magenta));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: intro-word 1.75s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.intro-line {
+  width: min(62vw, 360px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  animation: intro-line 1.3s ease 0.56s both;
+}
+
+@keyframes intro-word {
+  0% {
+    opacity: 0;
+    translate: 0 16px;
+    letter-spacing: 0.04em;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    letter-spacing: -0.04em;
+  }
+}
+
+@keyframes intro-line {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes intro-hide {
+  0%,
+  76% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro {
+    animation: intro-hide 0.3s forwards;
+  }
+  .intro-word,
+  .intro-line {
+    animation: none;
+  }
 }
