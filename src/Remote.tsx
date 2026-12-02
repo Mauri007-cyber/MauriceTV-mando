@@ -8,6 +8,15 @@ type Mode = 'touch' | 'keys' | 'apps'
 type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Backspace' | ' '
 type Config = { s: string }
 
+const SENS_KEY = 'mando.sens'
+// Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
+const SPEED = 1100
+
+function readSens(): number {
+  const raw = Number(localStorage.getItem(SENS_KEY))
+  return Number.isFinite(raw) && raw >= 0.4 && raw <= 2.4 ? raw : 1
+}
+
 function readConfig(): Config | null {
   const params = new URLSearchParams(window.location.search)
   const s = params.get('s')
@@ -29,12 +38,14 @@ export default function Remote() {
   const [playing, setPlaying] = useState<boolean | null>(null)
   const [diag, setDiag] = useState('P2P: arrancando')
   const [draft, setDraft] = useState('')
+  const [sens, setSens] = useState(readSens)
 
   const roomRef = useRef<Room | null>(null)
-  const buffer = useRef({ dx: 0, dy: 0 })
-  const timer = useRef<number | null>(null)
+  const knobRef = useRef<HTMLSpanElement | null>(null)
+  const origin = useRef({ x: 0, y: 0 })
+  const travel = useRef({ x: 0, y: 0 })
+  const radius = useRef(120)
   const moved = useRef(0)
-  const pointer = useRef({ x: 0, y: 0 })
   const active = useRef(false)
 
   useEffect(() => {
@@ -55,26 +66,38 @@ export default function Remote() {
     roomRef.current?.send(command)
   }, [])
 
-  const flush = useCallback(() => {
-    const { dx, dy } = buffer.current
-    if (!dx && !dy) return
-    buffer.current = { dx: 0, dy: 0 }
-    send({ k: 'ptr', dx, dy })
-  }, [send])
-
-  const schedule = useCallback(() => {
-    if (timer.current !== null) return
-    timer.current = window.setTimeout(() => {
-      timer.current = null
-      flush()
-    }, 16)
-  }, [flush])
+  // El punto sigue al dedo como un joystick: se aparta del centro al deslizar
+  // y vuelve solo al soltar. El puntero de la tele corre con lo apartado que
+  // esté el punto, así que mantener el dedo a un lado sigue avanzando.
+  const paint = useCallback(() => {
+    const knob = knobRef.current
+    if (!knob) return
+    knob.style.transform = `translate3d(${travel.current.x}px, ${travel.current.y}px, 0)`
+  }, [])
 
   useEffect(() => {
-    return () => {
-      if (timer.current !== null) window.clearTimeout(timer.current)
+    if (!touched) return
+    let raf = 0
+    let prev = performance.now()
+    const loop = (now: number) => {
+      const dt = Math.min(64, Math.max(0, now - prev))
+      prev = now
+      const nx = travel.current.x / radius.current
+      const ny = travel.current.y / radius.current
+      if (Math.abs(nx) > 0.05 || Math.abs(ny) > 0.05) {
+        const step = (SPEED * sens * dt) / 1000
+        send({ k: 'ptr', dx: nx * step, dy: ny * step })
+      }
+      raf = window.requestAnimationFrame(loop)
     }
-  }, [])
+    raf = window.requestAnimationFrame(loop)
+    return () => window.cancelAnimationFrame(raf)
+  }, [touched, sens, send])
+
+  const changeSens = (value: number) => {
+    setSens(value)
+    localStorage.setItem(SENS_KEY, String(value))
+  }
 
   const buzz = (ms = 10) => {
     if ('vibrate' in navigator) navigator.vibrate?.(ms)
@@ -99,9 +122,15 @@ export default function Remote() {
     } catch {
       /* captura opcional */
     }
-    active.current = true
+    // El punto arranca bajo el dedo y se aparta de ahí: un toque seco no mueve
+    // el puntero, solo hace clic.
+    const box = event.currentTarget.getBoundingClientRect()
+    radius.current = Math.max(60, Math.min(box.width, box.height) / 2 - 34)
+    origin.current = { x: event.clientX, y: event.clientY }
+    travel.current = { x: 0, y: 0 }
+    paint()
     moved.current = 0
-    pointer.current = { x: event.clientX, y: event.clientY }
+    active.current = true
     setTouched(true)
   }
 
@@ -115,30 +144,33 @@ export default function Remote() {
     const merged = native.getCoalescedEvents?.() ?? []
     const points = merged.length > 0 ? merged : [native]
     for (const point of points) {
-      const dx = point.clientX - pointer.current.x
-      const dy = point.clientY - pointer.current.y
-      if (!dx && !dy) continue
-      pointer.current = { x: point.clientX, y: point.clientY }
-      moved.current += Math.abs(dx) + Math.abs(dy)
-      buffer.current.dx += dx * 1.7
-      buffer.current.dy += dy * 1.7
+      const dx = point.clientX - origin.current.x
+      const dy = point.clientY - origin.current.y
+      const limit = radius.current
+      // El punto se queda dentro del aro: al llegar al borde la tele sigue
+      // corriendo sin tener que arrastrar más.
+      const length = Math.hypot(dx, dy)
+      const scale = length > limit ? limit / length : 1
+      const nx = dx * scale
+      const ny = dy * scale
+      moved.current += Math.abs(nx - travel.current.x) + Math.abs(ny - travel.current.y)
+      travel.current = { x: nx, y: ny }
     }
-    schedule()
+    paint()
   }
 
   const onUp = () => {
     if (!active.current) return
     active.current = false
-    if (moved.current < 12) {
+    const tapped = moved.current < 12
+    travel.current = { x: 0, y: 0 }
+    paint()
+    setTouched(false)
+    if (tapped) {
       buzz(14)
       setLast('clic')
       send({ k: 'click' })
     }
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    flush()
   }
 
   if (!config) {
@@ -186,19 +218,34 @@ export default function Remote() {
       </div>
 
       {mode === 'touch' && (
-        <div
-          className={`pad${touched ? ' is-touched' : ''}`}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={onUp}
-          role="application"
-          aria-label="Touchpad: arrastra para mover el cursor y toca para hacer clic"
-        >
-          <span className="pad-grid" aria-hidden="true" />
-          <span className="reticle" aria-hidden="true" />
-          <span className="pad-hint">Arrastra · toca para clic</span>
-        </div>
+        <>
+          <div
+            className={`pad${touched ? ' is-touched' : ''}`}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerCancel={onUp}
+            role="application"
+            aria-label="Touchpad: desliza como un joystick y toca para hacer clic"
+          >
+            <span className="pad-grid" aria-hidden="true" />
+            <span ref={knobRef} className="reticle" aria-hidden="true" />
+            <span className="pad-hint">Desliza · toca para clic</span>
+          </div>
+          <label className="sens">
+            <span>Sensibilidad</span>
+            <input
+              type="range"
+              min={0.4}
+              max={2.4}
+              step={0.1}
+              value={sens}
+              onChange={(event) => changeSens(Number(event.target.value))}
+              aria-label="Sensibilidad del touchpad"
+            />
+            <b>{sens.toFixed(1)}×</b>
+          </label>
+        </>
       )}
 
       {mode === 'keys' && (
@@ -241,7 +288,8 @@ export default function Remote() {
         </div>
       )}
 
-      {/* El teclado del móvil: escribe en el campo que tenga el foco en la tele. */}
+      {/* El teclado del móvil escribe en el campo que tenga el foco en la tele:
+          buscador de Netflix, usuario o contraseña de cualquier web. */}
       <form
         className="typebar"
         onSubmit={(event) => {
@@ -257,8 +305,8 @@ export default function Remote() {
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Buscar en Netflix…"
-          aria-label="Texto para la tele"
+          placeholder="Escribe en el campo activo…"
+          aria-label="Texto para el campo que tenga el foco en la tele"
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
@@ -304,7 +352,7 @@ export default function Remote() {
       </div>
 
       <footer className="foot">
-        <span>{last ? `Enviado: ${last}` : 'Arrastra para mover el puntero'}</span>
+        <span>{last ? `Enviado: ${last}` : 'Desliza para mover el puntero'}</span>
         <span className="host">
           sala {config.s} · build {__COMMIT__}
         </span>
