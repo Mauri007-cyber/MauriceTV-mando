@@ -44,6 +44,24 @@ button {
   gap: 14px;
   min-height: 100dvh;
   padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+  animation: rise 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .remote {
+    animation: none;
+  }
 }
 
 .head {
@@ -235,8 +253,8 @@ button {
 .app {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 56px;
+  gap: 10px;
+  min-height: 60px;
   padding: 0 12px;
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -247,8 +265,8 @@ button {
 }
 
 .app img {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 

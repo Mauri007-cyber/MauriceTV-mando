@@ -24,7 +24,8 @@ export type RoomHandlers = {
 // PeerJS public cloud: no account, no project, no keys. Data goes peer to peer.
 const PANEL_PREFIX = 'salon-panel-'
 const ROOM_KEY = 'salon.mando.room'
-const RETRY_MS = 1500
+const WATCH_MS = 2000
+const TRY_MS = 4000
 
 const NETWORK = {
   config: {
@@ -51,21 +52,35 @@ export function rememberedRoom(): string | null {
 export function startRoom(_role: 'panel' | 'mando', room: string, handlers: RoomHandlers): Room {
   let peer: Peer | null = null
   let conn: DataConnection | null = null
-  let retry: number | null = null
+  let pending: DataConnection | null = null
+  let pendingAt = 0
+  let sweep: number | null = null
   let closed = false
 
-  const later = (ms: number, task: () => void) => {
-    if (closed || retry !== null) return
-    retry = window.setTimeout(() => {
-      retry = null
-      if (!closed) task()
-    }, ms)
+  const drop = (target: DataConnection) => {
+    if (pending === target) pending = null
+    if (conn === target) {
+      conn = null
+      handlers.onLive?.(false)
+    }
   }
 
   const dial = () => {
-    if (closed || !peer || peer.destroyed) return
-    const next = peer.connect(panelId(room), { reliable: true })
+    if (closed || pending || !peer || peer.destroyed || !peer.open) return
+    let next: DataConnection
+    try {
+      next = peer.connect(panelId(room), { reliable: true })
+    } catch {
+      return
+    }
+    pending = next
+    pendingAt = Date.now()
     next.on('open', () => {
+      if (closed) {
+        next.close()
+        return
+      }
+      pending = null
       conn = next
       handlers.onLive?.(true)
     })
@@ -73,30 +88,41 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
       const message = raw as { t?: string; on?: boolean }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
     })
-    const lost = () => {
-      if (conn === next) {
-        conn = null
-        handlers.onLive?.(false)
-      }
-      later(RETRY_MS, dial)
+    next.on('close', () => drop(next))
+    next.on('error', () => drop(next))
+  }
+
+  // A failed dial can go silent: no event arrives again, so a dead "Conectando"
+  // never recovered. This loop keeps trying while there is no open channel.
+  const beat = () => {
+    if (closed || !peer || peer.destroyed) return
+    if (!peer.open) {
+      if (peer.disconnected) peer.reconnect()
+      return
     }
-    next.on('close', lost)
-    next.on('error', lost)
+    if (conn && conn.open) return
+    if (conn) drop(conn)
+    if (pending && Date.now() - pendingAt > TRY_MS) {
+      const stale = pending
+      pending = null
+      try {
+        stale.close()
+      } catch {
+        /* ya cerrada */
+      }
+    }
+    dial()
   }
 
-  const open = () => {
-    if (closed) return
-    peer = new Peer({ debug: 0, ...NETWORK })
-    peer.on('open', () => {
-      handlers.onLive?.(false)
-      dial()
-    })
-    peer.on('disconnected', () => peer?.reconnect())
-    // Panel not open yet (or the id is still settling): keep trying.
-    peer.on('error', () => later(RETRY_MS + 500, dial))
-  }
-
-  open()
+  peer = new Peer({ debug: 0, ...NETWORK })
+  peer.on('open', () => {
+    handlers.onLive?.(false)
+    dial()
+  })
+  peer.on('disconnected', () => peer?.reconnect())
+  // Sin listener, PeerJS propaga los errores de red: el vigilante reintenta.
+  peer.on('error', () => {})
+  sweep = window.setInterval(beat, WATCH_MS)
 
   return {
     send: (command) => {
@@ -107,8 +133,14 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     },
     close: () => {
       closed = true
-      if (retry !== null) window.clearTimeout(retry)
+      if (sweep !== null) window.clearInterval(sweep)
       handlers.onLive?.(false)
+      try {
+        pending?.close()
+      } catch {
+        /* ya cerrada */
+      }
+      pending = null
       conn?.close()
       conn = null
       peer?.destroy()

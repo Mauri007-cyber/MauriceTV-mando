@@ -131,7 +131,7 @@ export default function Remote() {
   if (!config) {
     return (
       <main className="remote remote--empty">
-        <p className="brand">Salón · mando</p>
+        <p className="brand">MauriceTV · mando</p>
         <h1>Escanea el QR</h1>
         <p className="copy">
           Abre el código que sale en el panel. Solo trae la sala: este mando no necesita instalar
@@ -144,7 +144,7 @@ export default function Remote() {
   return (
     <main className="remote">
       <header className="head">
-        <p className="brand">Salón · mando</p>
+        <p className="brand">MauriceTV · mando</p>
         <div className={`status${online ? ' is-on' : ''}`}>
           <span className="dot" />
           {online ? 'Enlazado' : 'Conectando'}
