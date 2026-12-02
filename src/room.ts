@@ -26,14 +26,20 @@ export type RoomHandlers = {
 const PANEL_PREFIX = 'salon-panel-'
 const ROOM_KEY = 'salon.mando.room'
 const WATCH_MS = 800
-const TRY_MS = 3500
-const PING_MS = 2200
-const SILENCE_MS = 6000
-const MAX_WAIT = 6000
+const TRY_MS = 1400
+const PING_MS = 1200
+const SILENCE_MS = 3500
+const MAX_WAIT = 5000
 
+// The public cloud server is named outright: leaving it to the default made
+// some versions probe fallbacks before registering the name.
 // Only STUN: a dead public TURN makes ICE gathering wait and the link arrive
 // seconds late.
 const NETWORK = {
+  host: '0.peerjs.com',
+  port: 443,
+  secure: true,
+  path: '/',
   config: {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   },
@@ -63,6 +69,13 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
   let nextAt = 0
   let pingedAt = 0
   let heardAt = 0
+  // A dead channel can stay "open" for the browser: a ping only counts when
+  // the panel answers, so an unanswered ping means the TV is gone.
+  let pongAt = 0
+  let awaiting = false
+  // Timings only for the footer diagnostic.
+  const startedAt = performance.now()
+  const stamp = () => `${Math.round(performance.now() - startedAt)} ms`
 
   const drop = (target: DataConnection) => {
     if (pending === target) pending = null
@@ -94,11 +107,14 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
       nextAt = 0
       pingedAt = 0
       heardAt = Date.now()
-      handlers.onDebug?.('P2P: enlazado con la tele')
+      pongAt = Date.now()
+      awaiting = false
+      handlers.onDebug?.(`P2P: enlazado con la tele · ${stamp()}`)
       handlers.onLive?.(true)
     })
     next.on('data', (raw) => {
       heardAt = Date.now()
+      awaiting = false
       const message = raw as { t?: string; on?: boolean }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
     })
@@ -127,6 +143,20 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     }
     const now = Date.now()
     if (conn && conn.open) {
+      if (awaiting && now - pongAt > 2200) {
+        // The panel did not answer: the channel is dead even if it looks open.
+        const dead = conn
+        drop(dead)
+        try {
+          dead.close()
+        } catch {
+          /* ya cerrada */
+        }
+        awaiting = false
+        nextAt = now
+        attempt = 0
+        return
+      }
       if (now - heardAt > SILENCE_MS) {
         const dead = conn
         drop(dead)
@@ -135,13 +165,22 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
         } catch {
           /* ya cerrada */
         }
-        nextAt = now + 500
+        // Dial again right away: the TV may be back already.
+        nextAt = now
         attempt = 0
         return
       }
       if (now - pingedAt > PING_MS) {
         pingedAt = now
-        conn.send({ t: 'ping' })
+        pongAt = now
+        awaiting = true
+        try {
+          conn.send({ t: 'ping' })
+        } catch {
+          // A dead channel can accept a send and never answer: drop it now.
+          drop(conn)
+          nextAt = now
+        }
       }
       return
     }
@@ -159,7 +198,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     dial()
     // First tries close together so the link arrives fast; then it spaces out
     // while the TV is off.
-    const wait = attempt < 3 ? 900 : Math.min(MAX_WAIT, 1000 * 2 ** Math.min(attempt, 4))
+    const wait = attempt < 4 ? 450 * (attempt + 1) : Math.min(MAX_WAIT, 600 * 2 ** Math.min(attempt, 4))
     attempt += 1
     nextAt = now + wait
   }
@@ -170,7 +209,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     peer = next
     next.on('open', () => {
       handlers.onLive?.(false)
-      handlers.onDebug?.('P2P: servidor listo, conectando a la tele')
+      handlers.onDebug?.(`P2P: servidor listo · ${stamp()}, conectando a la tele`)
       dial()
     })
     next.on('disconnected', () => {
@@ -190,7 +229,26 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     attempt = 0
     nextAt = 0
     heardAt = Date.now()
-    beat()
+    if (conn && conn.open) {
+      // Still linked: just say hello so the panel knows the phone is back.
+      pingedAt = 0
+      beat()
+      return
+    }
+    // A socket that slept with the phone can look alive but be dead: start
+    // over with a fresh peer so the link does not wait for a timeout.
+    const old = peer
+    peer = null
+    pending = null
+    conn = null
+    if (old) {
+      try {
+        old.destroy()
+      } catch {
+        /* ya cerrado */
+      }
+    }
+    spawn()
   }
   document.addEventListener('visibilitychange', wake)
 
