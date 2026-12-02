@@ -2,7 +2,7 @@
   --bg: #04050c;
   --ink: #eef2f8;
   --muted: #97a3b6;
-  --faint: #5b6678;
+  --faint: #7a879c;
   --cyan: #5ee7ff;
   --line: rgba(255, 255, 255, 0.1);
   --font: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
@@ -23,7 +23,7 @@ body,
 body {
   background:
     radial-gradient(70% 40% at 15% 0%, rgba(94, 231, 255, 0.16), transparent 70%),
-    radial-gradient(60% 40% at 90% 8%, rgba(255, 79, 216, 0.12), transparent 70%),
+    radial-gradient(60% 40% at 90% 8%, rgba(255, 79, 216, 0.12), transparent 72%),
     var(--bg);
   color: var(--ink);
   font-family: var(--font);
@@ -122,6 +122,7 @@ button {
 }
 
 .tab {
+  min-height: 44px;
   padding: 10px 0;
   border: 0;
   border-radius: 10px;
@@ -278,6 +279,7 @@ button {
 }
 
 .media button {
+  min-height: 44px;
   padding: 11px 0;
   border-radius: 11px;
   border: 1px solid rgba(94, 231, 255, 0.4);
@@ -310,6 +312,7 @@ button {
 }
 
 .action {
+  min-height: 44px;
   padding: 13px 0;
   border-radius: 12px;
   border: 1px solid var(--line);
