@@ -156,10 +156,7 @@ export default function Remote() {
   return (
     <main className="remote">
       <header className="head">
-        <div className="brand-wrap">
-          <img className="brand-logo" src="/mauricetv.svg" alt="" aria-hidden="true" />
-          <p className="brand">MauriceTV · mando</p>
-        </div>
+        <p className="brand">MauriceTV · mando</p>
         <div className={`status${online ? ' is-on' : ''}`}>
           <span className="dot" />
           {online ? 'Enlazado' : 'Conectando'}
