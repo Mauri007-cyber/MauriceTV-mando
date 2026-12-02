@@ -28,6 +28,7 @@ export default function Remote() {
   const [last, setLast] = useState('')
   const [playing, setPlaying] = useState<boolean | null>(null)
   const [diag, setDiag] = useState('P2P: arrancando')
+  const [draft, setDraft] = useState('')
 
   const roomRef = useRef<Room | null>(null)
   const buffer = useRef({ dx: 0, dy: 0 })
@@ -239,6 +240,47 @@ export default function Remote() {
           ))}
         </div>
       )}
+
+      {/* El teclado del móvil: escribe en el campo que tenga el foco en la tele. */}
+      <form
+        className="typebar"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const value = draft.trim()
+          if (!value) return
+          buzz()
+          setLast(`texto: ${value}`)
+          send({ k: 'text', v: value })
+          setDraft('')
+        }}
+      >
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Buscar en Netflix…"
+          aria-label="Texto para la tele"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="send"
+        />
+        <button
+          type="button"
+          className="type-key"
+          aria-label="Borrar una letra"
+          onClick={() => {
+            buzz()
+            setLast('borrar')
+            send({ k: 'erase' })
+          }}
+        >
+          ⌫
+        </button>
+        <button type="submit" className="type-send">
+          Enviar
+        </button>
+      </form>
 
       <div className="media">
         <button type="button" onClick={() => media('play')}>
