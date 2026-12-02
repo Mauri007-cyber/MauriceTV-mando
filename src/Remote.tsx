@@ -27,6 +27,7 @@ export default function Remote() {
   const [touched, setTouched] = useState(false)
   const [last, setLast] = useState('')
   const [playing, setPlaying] = useState<boolean | null>(null)
+  const [diag, setDiag] = useState('P2P: arrancando')
 
   const roomRef = useRef<Room | null>(null)
   const buffer = useRef({ dx: 0, dy: 0 })
@@ -40,6 +41,7 @@ export default function Remote() {
     const session = startRoom('mando', config.s, {
       onLive: setOnline,
       onState: setPlaying,
+      onDebug: setDiag,
     })
     roomRef.current = session
     return () => {
@@ -254,6 +256,7 @@ export default function Remote() {
         <span className="host">
           sala {config.s} · build {__COMMIT__}
         </span>
+        <span>{diag}</span>
       </footer>
     </main>
   )

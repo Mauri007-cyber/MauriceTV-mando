@@ -19,6 +19,7 @@ export type RoomHandlers = {
   onState?: (on: boolean) => void
   onRemotes?: (count: number) => void
   onLive?: (live: boolean) => void
+  onDebug?: (text: string) => void
 }
 
 // PeerJS public cloud: no account, no project, no keys. Data goes peer to peer.
@@ -105,6 +106,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
       nextAt = 0
       pingedAt = 0
       heardAt = Date.now()
+      handlers.onDebug?.('P2P: enlazado con la tele')
       handlers.onLive?.(true)
     })
     next.on('data', (raw) => {
@@ -120,9 +122,19 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
   // die without saying so, so the loop checks the channel, keeps it alive with
   // pings and spaces the retries while the TV is off.
   const beat = () => {
-    if (closed || !peer || peer.destroyed) return
+    if (closed) return
+    if (!peer || peer.destroyed) {
+      spawn()
+      return
+    }
+    // A reconnect would reuse the old token; a fresh peer gets a new one.
     if (!peer.open) {
-      if (peer.disconnected) peer.reconnect()
+      if (peer.disconnected) {
+        const dead = peer
+        peer = null
+        dead.destroy()
+        spawn()
+      }
       return
     }
     const now = Date.now()
@@ -162,14 +174,26 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     nextAt = now + wait
   }
 
-  peer = new Peer({ debug: 0, ...NETWORK })
-  peer.on('open', () => {
-    handlers.onLive?.(false)
-    dial()
-  })
-  peer.on('disconnected', () => peer?.reconnect())
-  // Without a listener, PeerJS propagates network errors: the loop retries.
-  peer.on('error', () => {})
+  const spawn = () => {
+    if (closed || (peer && !peer.destroyed)) return
+    const next = new Peer({ debug: 0, ...NETWORK })
+    peer = next
+    next.on('open', () => {
+      handlers.onLive?.(false)
+      handlers.onDebug?.('P2P: servidor listo, conectando a la tele')
+      dial()
+    })
+    next.on('disconnected', () => {
+      handlers.onDebug?.('P2P: servidor caído, reintentando')
+      if (peer !== next) return
+      peer = null
+      next.destroy()
+    })
+    // Without a listener, PeerJS propagates network errors: the beat retries.
+    next.on('error', () => {})
+  }
+
+  spawn()
   sweep = window.setInterval(beat, WATCH_MS)
 
   return {
