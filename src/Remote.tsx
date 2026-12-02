@@ -40,6 +40,7 @@ export default function Remote() {
   const [online, setOnline] = useState(false)
   const [touched, setTouched] = useState(false)
   const [last, setLast] = useState('')
+  const [playing, setPlaying] = useState<boolean | null>(null)
 
   const channelRef = useRef<RealtimeChannel | null>(null)
   const buffer = useRef({ dx: 0, dy: 0 })
@@ -58,6 +59,10 @@ export default function Remote() {
       config: { presence: { key: `mando-${Math.random().toString(36).slice(2, 8)}` } },
     })
     channelRef.current = channel
+    channel.on('broadcast', { event: 'play' }, ({ payload }) => {
+      const on = (payload as { on?: boolean } | null)?.on
+      if (typeof on === 'boolean') setPlaying(on)
+    })
     channel.subscribe((status) => {
       setOnline(status === 'SUBSCRIBED')
       if (status === 'SUBSCRIBED') void channel.track({ role: 'remote', at: Date.now() })
@@ -103,6 +108,13 @@ export default function Remote() {
     setLast(label)
     buzz()
     send({ k: 'key', v: key })
+  }
+
+  const media = (value: 'play' | 'pause') => {
+    setLast(value)
+    setPlaying(value === 'play')
+    buzz()
+    send({ k: 'media', v: value })
   }
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -243,15 +255,24 @@ export default function Remote() {
         </div>
       )}
 
+      <div className="media">
+        <button type="button" onClick={() => media('play')}>
+          Play
+        </button>
+        <button type="button" onClick={() => media('pause')}>
+          Pausa
+        </button>
+        <span className={`media-state${playing ? ' is-on' : ''}`}>
+          {playing === null ? 'Sin datos' : playing ? 'Suena' : 'En pausa'}
+        </span>
+      </div>
+
       <div className="actions">
         <button type="button" className="action" onClick={() => press('Backspace', 'atrás')}>
           Atrás
         </button>
         <button type="button" className="action action--ok" onClick={() => press('Enter', 'ok')}>
           Elegir
-        </button>
-        <button type="button" className="action" onClick={() => press(' ', 'play/pausa')}>
-          Play
         </button>
       </div>
 
