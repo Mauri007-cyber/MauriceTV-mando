@@ -2,7 +2,7 @@
   --bg: #04050c;
   --ink: #eef2f8;
   --muted: #97a3b6;
-  --faint: #7a879c;
+  --faint: #5b6678;
   --cyan: #5ee7ff;
   --line: rgba(255, 255, 255, 0.1);
   --font: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
@@ -23,7 +23,7 @@ body,
 body {
   background:
     radial-gradient(70% 40% at 15% 0%, rgba(94, 231, 255, 0.16), transparent 70%),
-    radial-gradient(60% 40% at 90% 8%, rgba(255, 79, 216, 0.12), transparent 72%),
+    radial-gradient(60% 40% at 90% 8%, rgba(255, 79, 216, 0.12), transparent 70%),
     var(--bg);
   color: var(--ink);
   font-family: var(--font);
@@ -269,6 +269,59 @@ button {
   width: 24px;
   height: 24px;
   object-fit: contain;
+}
+
+/* Teclado: el texto se manda al campo que tenga el foco en la tele. */
+.typebar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.typebar input {
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font: inherit;
+  /* 16px evita el zoom automatico de iOS al enfocar. */
+  font-size: 16px;
+}
+
+.typebar input::placeholder {
+  color: var(--faint);
+}
+
+.typebar input:focus {
+  outline: none;
+  border-color: rgba(94, 231, 255, 0.5);
+}
+
+.type-key,
+.type-send {
+  min-height: 46px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.type-send {
+  padding: 0 14px;
+  border-color: transparent;
+  background: linear-gradient(120deg, var(--cyan), #9ef4ff);
+  color: #04050c;
+}
+
+.type-key:active,
+.type-send:active {
+  transform: scale(0.97);
 }
 
 .media {
