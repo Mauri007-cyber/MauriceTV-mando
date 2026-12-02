@@ -24,14 +24,28 @@ export type RoomHandlers = {
 // PeerJS public cloud: no account, no project, no keys. Data goes peer to peer.
 const PANEL_PREFIX = 'salon-panel-'
 const ROOM_KEY = 'salon.mando.room'
-const WATCH_MS = 2000
+const WATCH_MS = 1000
 const TRY_MS = 4000
+const PING_MS = 3000
+const SILENCE_MS = 9000
+const MAX_WAIT = 8000
 
+// STUN plus a public TURN fallback: a phone on mobile data behind a strict NAT
+// can still reach the TV.
 const NETWORK = {
   config: {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:global.stun.twilio.com:3478' },
+      {
+        urls: [
+          'turn:openrelay.metered.ca:80',
+          'turn:openrelay.metered.ca:443',
+          'turn:openrelay.metered.ca:443?transport=tcp',
+        ],
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
     ],
   },
 }
@@ -56,6 +70,10 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
   let pendingAt = 0
   let sweep: number | null = null
   let closed = false
+  let attempt = 0
+  let nextAt = 0
+  let pingedAt = 0
+  let heardAt = 0
 
   const drop = (target: DataConnection) => {
     if (pending === target) pending = null
@@ -75,6 +93,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     }
     pending = next
     pendingAt = Date.now()
+    const lost = () => drop(next)
     next.on('open', () => {
       if (closed) {
         next.close()
@@ -82,27 +101,52 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
       }
       pending = null
       conn = next
+      attempt = 0
+      nextAt = 0
+      pingedAt = 0
+      heardAt = Date.now()
       handlers.onLive?.(true)
     })
     next.on('data', (raw) => {
+      heardAt = Date.now()
       const message = raw as { t?: string; on?: boolean }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
     })
-    next.on('close', () => drop(next))
-    next.on('error', () => drop(next))
+    next.on('close', lost)
+    next.on('error', lost)
   }
 
-  // A failed dial can go silent: no event arrives again, so a dead "Conectando"
-  // never recovered. This loop keeps trying while there is no open channel.
+  // A failed dial can stay silent (no event arrives again) and an open channel can
+  // die without saying so, so the loop checks the channel, keeps it alive with
+  // pings and spaces the retries while the TV is off.
   const beat = () => {
     if (closed || !peer || peer.destroyed) return
     if (!peer.open) {
       if (peer.disconnected) peer.reconnect()
       return
     }
-    if (conn && conn.open) return
+    const now = Date.now()
+    if (conn && conn.open) {
+      if (now - heardAt > SILENCE_MS) {
+        const dead = conn
+        drop(dead)
+        try {
+          dead.close()
+        } catch {
+          /* ya cerrada */
+        }
+        nextAt = now + 500
+        attempt = 0
+        return
+      }
+      if (now - pingedAt > PING_MS) {
+        pingedAt = now
+        conn.send({ t: 'ping' })
+      }
+      return
+    }
     if (conn) drop(conn)
-    if (pending && Date.now() - pendingAt > TRY_MS) {
+    if (pending && now - pendingAt > TRY_MS) {
       const stale = pending
       pending = null
       try {
@@ -111,7 +155,11 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
         /* ya cerrada */
       }
     }
+    if (pending || now < nextAt) return
     dial()
+    const wait = Math.min(MAX_WAIT, 1000 * 2 ** Math.min(attempt, 5))
+    attempt += 1
+    nextAt = now + wait
   }
 
   peer = new Peer({ debug: 0, ...NETWORK })
@@ -120,7 +168,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     dial()
   })
   peer.on('disconnected', () => peer?.reconnect())
-  // Sin listener, PeerJS propaga los errores de red: el vigilante reintenta.
+  // Without a listener, PeerJS propagates network errors: the loop retries.
   peer.on('error', () => {})
   sweep = window.setInterval(beat, WATCH_MS)
 

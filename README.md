@@ -1,6 +1,6 @@
-# Salón · mando
+# MauriceTV · mando
 
-Mando web para el panel del salón. Se abre escaneando el QR del panel: no hay app que instalar ni cuentas, porque las órdenes viajan por un canal **PeerJS** (WebRTC) directo entre los dos navegadores.
+Mando web para el panel de MauriceTV. Se abre escaneando el QR del panel: no hay app que instalar ni cuentas, porque las órdenes viajan por un canal **PeerJS** (WebRTC) directo entre los dos navegadores.
 
 ## Cómo funciona
 
