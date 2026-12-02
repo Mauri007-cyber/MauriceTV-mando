@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="MauriceTV">
+  <defs>
+    <linearGradient id="mtv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ee7ff" />
+      <stop offset="1" stop-color="#ff4fd8" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="13" fill="url(#mtv)" />
+  <path
+    d="M13 33V15.5L24 26l11-10.5V33"
+    fill="none"
+    stroke="#04050c"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

@@ -25,29 +25,17 @@ export type RoomHandlers = {
 // PeerJS public cloud: no account, no project, no keys. Data goes peer to peer.
 const PANEL_PREFIX = 'salon-panel-'
 const ROOM_KEY = 'salon.mando.room'
-const WATCH_MS = 1000
-const TRY_MS = 4000
-const PING_MS = 3000
-const SILENCE_MS = 9000
-const MAX_WAIT = 8000
+const WATCH_MS = 800
+const TRY_MS = 3500
+const PING_MS = 2200
+const SILENCE_MS = 6000
+const MAX_WAIT = 6000
 
-// STUN plus a public TURN fallback: a phone on mobile data behind a strict NAT
-// can still reach the TV.
+// Only STUN: a dead public TURN makes ICE gathering wait and the link arrive
+// seconds late.
 const NETWORK = {
   config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:global.stun.twilio.com:3478' },
-      {
-        urls: [
-          'turn:openrelay.metered.ca:80',
-          'turn:openrelay.metered.ca:443',
-          'turn:openrelay.metered.ca:443?transport=tcp',
-        ],
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-    ],
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   },
 }
 
@@ -169,7 +157,9 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     }
     if (pending || now < nextAt) return
     dial()
-    const wait = Math.min(MAX_WAIT, 1000 * 2 ** Math.min(attempt, 5))
+    // First tries close together so the link arrives fast; then it spaces out
+    // while the TV is off.
+    const wait = attempt < 3 ? 900 : Math.min(MAX_WAIT, 1000 * 2 ** Math.min(attempt, 4))
     attempt += 1
     nextAt = now + wait
   }
@@ -193,6 +183,17 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     next.on('error', () => {})
   }
 
+  // The phone sleeps with the screen off: on wake, forget the backoff and dial
+  // right away instead of waiting for the next spaced retry.
+  const wake = () => {
+    if (closed || document.visibilityState !== 'visible') return
+    attempt = 0
+    nextAt = 0
+    heardAt = Date.now()
+    beat()
+  }
+  document.addEventListener('visibilitychange', wake)
+
   spawn()
   sweep = window.setInterval(beat, WATCH_MS)
 
@@ -205,6 +206,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     },
     close: () => {
       closed = true
+      document.removeEventListener('visibilitychange', wake)
       if (sweep !== null) window.clearInterval(sweep)
       handlers.onLive?.(false)
       try {

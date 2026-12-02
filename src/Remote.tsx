@@ -66,7 +66,7 @@ export default function Remote() {
     timer.current = window.setTimeout(() => {
       timer.current = null
       flush()
-    }, 33)
+    }, 16)
   }, [flush])
 
   useEffect(() => {
@@ -106,12 +106,22 @@ export default function Remote() {
 
   const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!active.current) return
-    const dx = event.clientX - pointer.current.x
-    const dy = event.clientY - pointer.current.y
-    pointer.current = { x: event.clientX, y: event.clientY }
-    moved.current += Math.abs(dx) + Math.abs(dy)
-    buffer.current.dx += dx * 1.7
-    buffer.current.dy += dy * 1.7
+    // iPhone delivers several points per frame; using them all is what makes the
+    // cursor travel smoothly instead of jumping.
+    const native = event.nativeEvent
+    // The coalesced list can come back empty (some browsers, synthetic events),
+    // and then the cursor would not move at all: fall back to the event itself.
+    const merged = native.getCoalescedEvents?.() ?? []
+    const points = merged.length > 0 ? merged : [native]
+    for (const point of points) {
+      const dx = point.clientX - pointer.current.x
+      const dy = point.clientY - pointer.current.y
+      if (!dx && !dy) continue
+      pointer.current = { x: point.clientX, y: point.clientY }
+      moved.current += Math.abs(dx) + Math.abs(dy)
+      buffer.current.dx += dx * 1.7
+      buffer.current.dy += dy * 1.7
+    }
     schedule()
   }
 
@@ -146,7 +156,10 @@ export default function Remote() {
   return (
     <main className="remote">
       <header className="head">
-        <p className="brand">MauriceTV · mando</p>
+        <div className="brand-wrap">
+          <img className="brand-logo" src="/mauricetv.svg" alt="" aria-hidden="true" />
+          <p className="brand">MauriceTV · mando</p>
+        </div>
         <div className={`status${online ? ' is-on' : ''}`}>
           <span className="dot" />
           {online ? 'Enlazado' : 'Conectando'}
