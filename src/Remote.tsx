@@ -11,6 +11,8 @@ type Config = { s: string }
 const SENS_KEY = 'mando.sens'
 // Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
 const SPEED = 1100
+// Giroscopio: grados de giro a píxeles, por cada punto de sensibilidad.
+const TILT = 16
 
 function readSens(): number {
   const raw = Number(localStorage.getItem(SENS_KEY))
@@ -39,6 +41,8 @@ export default function Remote() {
   const [diag, setDiag] = useState('P2P: arrancando')
   const [draft, setDraft] = useState('')
   const [sens, setSens] = useState(readSens)
+  const [gyroOn, setGyroOn] = useState(false)
+  const [gyroMsg, setGyroMsg] = useState<string | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
 
@@ -49,6 +53,12 @@ export default function Remote() {
   const radius = useRef(120)
   const moved = useRef(0)
   const active = useRef(false)
+  const sensRef = useRef(sens)
+  const scrollTimer = useRef<number | null>(null)
+  const gyro = useRef<{ on: boolean; last: { beta: number; gamma: number } | null }>({
+    on: false,
+    last: null,
+  })
 
   useEffect(() => {
     if (!config) return
@@ -68,6 +78,10 @@ export default function Remote() {
     const timer = window.setTimeout(() => setIntro(false), 3000)
     return () => window.clearTimeout(timer)
   }, [])
+
+  useEffect(() => {
+    sensRef.current = sens
+  }, [sens])
 
   const send = useCallback((command: Command) => {
     roomRef.current?.send(command)
@@ -121,6 +135,98 @@ export default function Remote() {
     setPlaying(value === 'play')
     buzz()
     send({ k: 'media', v: value })
+  }
+
+  // Scroll: un toque baja un poco y, si se mantiene, sigue bajando.
+  const startScroll = (dy: number) => {
+    buzz(6)
+    send({ k: 'scroll', dy })
+    if (scrollTimer.current !== null) window.clearInterval(scrollTimer.current)
+    scrollTimer.current = window.setInterval(() => send({ k: 'scroll', dy }), 140)
+  }
+
+  const stopScroll = () => {
+    if (scrollTimer.current === null) return
+    window.clearInterval(scrollTimer.current)
+    scrollTimer.current = null
+  }
+
+  // Giroscopio: con el botón pulsado, girar el móvil mueve el puntero. El
+  // primer evento solo marca la referencia, así que no salta al empezar.
+  const tilt = useCallback(
+    (event: DeviceOrientationEvent) => {
+      if (!gyro.current.on) return
+      const { beta, gamma } = event
+      if (beta === null || gamma === null) return
+      const previous = gyro.current.last
+      gyro.current.last = { beta, gamma }
+      if (!previous) return
+      const gain = TILT * sensRef.current
+      const dx = (gamma - previous.gamma) * gain
+      const dy = (beta - previous.beta) * gain
+      if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
+      send({ k: 'ptr', dx, dy })
+    },
+    [send],
+  )
+
+  const stopGyro = useCallback(() => {
+    gyro.current = { on: false, last: null }
+    setGyroOn(false)
+    window.removeEventListener('deviceorientation', tilt)
+  }, [tilt])
+
+  const startGyro = async () => {
+    const sensors = (
+      window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }
+    ).DeviceOrientationEvent
+    if (!sensors) {
+      setGyroMsg('Este navegador no tiene sensores de movimiento')
+      return
+    }
+    // iOS pide permiso dentro de un toque: este botón lo es.
+    if (typeof sensors.requestPermission === 'function') {
+      try {
+        const state = await sensors.requestPermission()
+        if (state !== 'granted') {
+          setGyroMsg('Sin permiso de movimiento: actívalo para este sitio')
+          return
+        }
+      } catch {
+        setGyroMsg('El navegador no deja pedir el movimiento')
+        return
+      }
+    }
+    gyro.current = { on: true, last: null }
+    setGyroOn(true)
+    setGyroMsg(null)
+    window.addEventListener('deviceorientation', tilt)
+  }
+
+  useEffect(() => {
+    return () => {
+      window.removeEventListener('deviceorientation', tilt)
+      if (scrollTimer.current !== null) window.clearInterval(scrollTimer.current)
+    }
+  }, [tilt])
+
+  // El teclado manda lo que se escribe letra a letra, sin enviar el campo
+  // entero: así los PIN de Disney+ o Netflix pasan de casilla solos y el
+  // teclado del móvil no se cierra en cada dígito.
+  const typeIn = (value: string) => {
+    const previous = draft
+    if (value === previous) return
+    if (value.length > previous.length && value.startsWith(previous)) {
+      send({ k: 'text', v: value.slice(previous.length) })
+    } else if (value.length < previous.length && previous.startsWith(value)) {
+      for (let index = 0; index < previous.length - value.length; index += 1) send({ k: 'erase' })
+    } else {
+      // Autocorrección o pegado: se rehace el campo entero.
+      for (let index = 0; index < previous.length; index += 1) send({ k: 'erase' })
+      if (value) send({ k: 'text', v: value })
+    }
+    setDraft(value)
+    setLast(`texto: ${value}`)
   }
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -232,18 +338,42 @@ export default function Remote() {
 
       {mode === 'touch' && (
         <>
-          <div
-            className={`pad${touched ? ' is-touched' : ''}`}
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            role="application"
-            aria-label="Touchpad: desliza como un joystick y toca para hacer clic"
-          >
-            <span className="pad-grid" aria-hidden="true" />
-            <span ref={knobRef} className="reticle" aria-hidden="true" />
-            <span className="pad-hint">Desliza · toca para clic</span>
+          <div className="touch-stage">
+            <div
+              className={`pad${touched ? ' is-touched' : ''}`}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              role="application"
+              aria-label="Touchpad: desliza como un joystick y toca para hacer clic"
+            >
+              <span className="pad-grid" aria-hidden="true" />
+              <span ref={knobRef} className="reticle" aria-hidden="true" />
+              <span className="pad-hint">Desliza · toca para clic</span>
+            </div>
+            <div className="scroll" role="group" aria-label="Desplazar la ventana de la tele">
+              <button
+                type="button"
+                onPointerDown={() => startScroll(-180)}
+                onPointerUp={stopScroll}
+                onPointerCancel={stopScroll}
+                onPointerLeave={stopScroll}
+                aria-label="Subir"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                onPointerDown={() => startScroll(180)}
+                onPointerUp={stopScroll}
+                onPointerCancel={stopScroll}
+                onPointerLeave={stopScroll}
+                aria-label="Bajar"
+              >
+                ↓
+              </button>
+            </div>
           </div>
           <label className="sens">
             <span>Sensibilidad</span>
@@ -254,10 +384,22 @@ export default function Remote() {
               step={0.1}
               value={sens}
               onChange={(event) => changeSens(Number(event.target.value))}
-              aria-label="Sensibilidad del touchpad"
+              aria-label="Sensibilidad del touchpad y del giroscopio"
             />
             <b>{sens.toFixed(1)}×</b>
           </label>
+          <button
+            type="button"
+            className={`gyro${gyroOn ? ' is-on' : ''}`}
+            onPointerDown={() => void startGyro()}
+            onPointerUp={stopGyro}
+            onPointerCancel={stopGyro}
+            onPointerLeave={stopGyro}
+            aria-label="Mantén pulsado y mueve el móvil para mover el puntero"
+          >
+            Giro <span>{gyroOn ? 'mueve el móvil' : 'mantén y mueve'}</span>
+          </button>
+          {gyroMsg && <p className="gyro-msg">{gyroMsg}</p>}
         </>
       )}
 
@@ -302,22 +444,19 @@ export default function Remote() {
       )}
 
       {/* El teclado del móvil escribe en el campo que tenga el foco en la tele:
-          buscador de Netflix, usuario o contraseña de cualquier web. */}
+          buscador, usuario, contraseña o un PIN. */}
       <form
         className="typebar"
         onSubmit={(event) => {
           event.preventDefault()
-          const value = draft.trim()
-          if (!value) return
           buzz()
-          setLast(`texto: ${value}`)
-          send({ k: 'text', v: value })
-          setDraft('')
+          setLast('enter')
+          send({ k: 'key', v: 'Enter' })
         }}
       >
         <input
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => typeIn(event.target.value)}
           placeholder="Escribe en el campo activo…"
           aria-label="Texto para el campo que tenga el foco en la tele"
           autoComplete="off"
@@ -331,15 +470,17 @@ export default function Remote() {
           className="type-key"
           aria-label="Borrar una letra"
           onClick={() => {
+            if (!draft) return
             buzz()
             setLast('borrar')
             send({ k: 'erase' })
+            setDraft(draft.slice(0, -1))
           }}
         >
           ⌫
         </button>
-        <button type="submit" className="type-send">
-          Enviar
+        <button type="submit" className="type-send" aria-label="Enter en la tele">
+          Enter
         </button>
       </form>
 
@@ -356,6 +497,17 @@ export default function Remote() {
       </div>
 
       <div className="actions">
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            buzz()
+            setLast('inicio')
+            send({ k: 'home' })
+          }}
+        >
+          Inicio
+        </button>
         <button type="button" className="action" onClick={() => press('Backspace', 'atrás')}>
           Atrás
         </button>

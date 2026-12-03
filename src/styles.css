@@ -163,6 +163,13 @@ button {
   background: linear-gradient(120deg, var(--cyan), #9ef4ff);
 }
 
+.touch-stage {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-height: 320px;
+}
+
 .pad {
   position: relative;
   flex: 1;
@@ -217,6 +224,31 @@ button {
   color: var(--faint);
 }
 
+/* Scroll de la ventana de la tele: toque o mantener pulsado. */
+.scroll {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 46px;
+  touch-action: none;
+}
+
+.scroll button {
+  flex: 1;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.scroll button:active {
+  transform: scale(0.97);
+  color: var(--cyan);
+  border-color: rgba(94, 231, 255, 0.45);
+}
+
 .sens {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 40px;
@@ -240,6 +272,47 @@ button {
   text-align: right;
   letter-spacing: 0.02em;
   color: var(--muted);
+}
+
+/* Giroscopio: se mantiene pulsado y el móvil mueve el puntero. */
+.gyro {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  touch-action: none;
+}
+
+.gyro span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.gyro.is-on {
+  color: var(--cyan);
+  border-color: rgba(94, 231, 255, 0.5);
+  background: rgba(94, 231, 255, 0.12);
+}
+
+.gyro.is-on span {
+  color: var(--cyan);
+}
+
+.gyro-msg {
+  margin: 0;
+  font-size: 11px;
+  color: #ff9a9a;
 }
 
 .dpad {
@@ -410,7 +483,7 @@ button {
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
+  grid-template-columns: 1fr 0.9fr 1.2fr;
   gap: 9px;
 }
 

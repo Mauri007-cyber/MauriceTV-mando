@@ -1,6 +1,3 @@
-import Peer from 'peerjs'
-import type { DataConnection } from 'peerjs'
-
 export type Command =
   | { k: 'key'; v: string }
   | { k: 'ptr'; dx: number; dy: number }
@@ -9,6 +6,8 @@ export type Command =
   | { k: 'media'; v: 'play' | 'pause' }
   | { k: 'text'; v: string }
   | { k: 'erase' }
+  | { k: 'home' }
+  | { k: 'scroll'; dy: number }
 
 export type Room = {
   send: (command: Command) => void
