@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import jsQR from 'jsqr'
 import { APPS } from './apps'
 import { rememberRoom, rememberedRoom, startRoom } from './room'
 import type { Command, Room } from './room'
@@ -9,14 +10,26 @@ type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Bac
 type Config = { s: string }
 
 const SENS_KEY = 'mando.sens'
+const GYRO_KEY = 'mando.gyro'
 // Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
 const SPEED = 1100
-// Giroscopio: grados de giro a píxeles, por cada punto de sensibilidad.
-const TILT = 16
+// Giroscopio: grados de giro a píxeles, por cada punto de su ganancia.
+const TILT = 22
 
-function readSens(): number {
-  const raw = Number(localStorage.getItem(SENS_KEY))
-  return Number.isFinite(raw) && raw >= 0.4 && raw <= 2.4 ? raw : 1
+function readNumber(key: string, fallback: number, min: number, max: number): number {
+  const raw = Number(localStorage.getItem(key))
+  return Number.isFinite(raw) && raw >= min && raw <= max ? raw : fallback
+}
+
+// El QR de la tele es el enlace del mando con ?s=sala: también vale la sala suelta.
+function roomFromQr(text: string): string | null {
+  if (/^[a-z0-9]{8,20}$/.test(text)) return text
+  try {
+    const room = new URL(text).searchParams.get('s')
+    return room && /^[a-z0-9]{8,20}$/.test(room) ? room : null
+  } catch {
+    return null
+  }
 }
 
 function readConfig(): Config | null {
@@ -32,7 +45,7 @@ function readConfig(): Config | null {
 }
 
 export default function Remote() {
-  const [config] = useState<Config | null>(readConfig)
+  const [config, setConfig] = useState<Config | null>(readConfig)
   const [mode, setMode] = useState<Mode>('touch')
   const [online, setOnline] = useState(false)
   const [touched, setTouched] = useState(false)
@@ -40,9 +53,12 @@ export default function Remote() {
   const [playing, setPlaying] = useState<boolean | null>(null)
   const [diag, setDiag] = useState('P2P: arrancando')
   const [draft, setDraft] = useState('')
-  const [sens, setSens] = useState(readSens)
+  const [sens, setSens] = useState(() => readNumber(SENS_KEY, 1, 0.4, 2.4))
+  const [gyroSens, setGyroSens] = useState(() => readNumber(GYRO_KEY, 1, 0.4, 3))
   const [gyroOn, setGyroOn] = useState(false)
   const [gyroMsg, setGyroMsg] = useState<string | null>(null)
+  const [scrollDir, setScrollDir] = useState(0)
+  const [scanMsg, setScanMsg] = useState<string | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
 
@@ -54,7 +70,7 @@ export default function Remote() {
   const moved = useRef(0)
   const active = useRef(false)
   const sensRef = useRef(sens)
-  const scrollTimer = useRef<number | null>(null)
+  const gyroSensRef = useRef(gyroSens)
   const gyro = useRef<{ on: boolean; last: { beta: number; gamma: number } | null }>({
     on: false,
     last: null,
@@ -82,6 +98,10 @@ export default function Remote() {
   useEffect(() => {
     sensRef.current = sens
   }, [sens])
+
+  useEffect(() => {
+    gyroSensRef.current = gyroSens
+  }, [gyroSens])
 
   const send = useCallback((command: Command) => {
     roomRef.current?.send(command)
@@ -115,9 +135,32 @@ export default function Remote() {
     return () => window.cancelAnimationFrame(raf)
   }, [touched, sens, send])
 
+  // Scroll con rueda: arranca suave y acelera mientras se mantiene, en vez de
+  // saltos fijos, así la ventana se mueve como con un ratón.
+  useEffect(() => {
+    if (!scrollDir) return
+    let raf = 0
+    let speed = 220
+    let prev = performance.now()
+    const loop = (now: number) => {
+      const dt = Math.min(64, Math.max(0, now - prev)) / 1000
+      prev = now
+      speed = Math.min(2200, speed + 1800 * dt)
+      send({ k: 'scroll', dy: scrollDir * speed * dt })
+      raf = window.requestAnimationFrame(loop)
+    }
+    raf = window.requestAnimationFrame(loop)
+    return () => window.cancelAnimationFrame(raf)
+  }, [scrollDir, send])
+
   const changeSens = (value: number) => {
     setSens(value)
     localStorage.setItem(SENS_KEY, String(value))
+  }
+
+  const changeGyroSens = (value: number) => {
+    setGyroSens(value)
+    localStorage.setItem(GYRO_KEY, String(value))
   }
 
   const buzz = (ms = 10) => {
@@ -137,22 +180,10 @@ export default function Remote() {
     send({ k: 'media', v: value })
   }
 
-  // Scroll: un toque baja un poco y, si se mantiene, sigue bajando.
-  const startScroll = (dy: number) => {
-    buzz(6)
-    send({ k: 'scroll', dy })
-    if (scrollTimer.current !== null) window.clearInterval(scrollTimer.current)
-    scrollTimer.current = window.setInterval(() => send({ k: 'scroll', dy }), 140)
-  }
-
-  const stopScroll = () => {
-    if (scrollTimer.current === null) return
-    window.clearInterval(scrollTimer.current)
-    scrollTimer.current = null
-  }
-
   // Giroscopio: con el botón pulsado, girar el móvil mueve el puntero. El
   // primer evento solo marca la referencia, así que no salta al empezar.
+  // La ganancia es suya: girar el móvil no tiene por qué ir a la velocidad
+  // a la que se desliza el dedo.
   const tilt = useCallback(
     (event: DeviceOrientationEvent) => {
       if (!gyro.current.on) return
@@ -161,9 +192,10 @@ export default function Remote() {
       const previous = gyro.current.last
       gyro.current.last = { beta, gamma }
       if (!previous) return
-      const gain = TILT * sensRef.current
+      const gain = TILT * gyroSensRef.current
       const dx = (gamma - previous.gamma) * gain
       const dy = (beta - previous.beta) * gain
+      // Dos eventos iguales (al escuchar también el absoluto) dan 0 y no suman.
       if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
       send({ k: 'ptr', dx, dy })
     },
@@ -174,6 +206,7 @@ export default function Remote() {
     gyro.current = { on: false, last: null }
     setGyroOn(false)
     window.removeEventListener('deviceorientation', tilt)
+    window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
   }, [tilt])
 
   const startGyro = async () => {
@@ -181,19 +214,26 @@ export default function Remote() {
       window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }
     ).DeviceOrientationEvent
     if (!sensors) {
-      setGyroMsg('Este navegador no tiene sensores de movimiento')
+      setGyroMsg(
+        'Este navegador no da el sensor de giro. Abre el enlace del mando en Chrome (Android) o Safari (iPhone).',
+      )
       return
     }
-    // iOS pide permiso dentro de un toque: este botón lo es.
+    // iOS pide permiso dentro de un toque: este botón lo es. Una vez negado,
+    // sigue negado hasta que se cambie a mano en los ajustes del sitio.
     if (typeof sensors.requestPermission === 'function') {
       try {
         const state = await sensors.requestPermission()
         if (state !== 'granted') {
-          setGyroMsg('Sin permiso de movimiento: actívalo para este sitio')
+          setGyroMsg(
+            'Movimiento bloqueado. En Safari: «aA» → Ajustes del sitio web → Movimiento y orientación → Permitir. Luego vuelve a mantener «Giro».',
+          )
           return
         }
       } catch {
-        setGyroMsg('El navegador no deja pedir el movimiento')
+        setGyroMsg(
+          'iOS no ha dado el permiso. Recarga la página, mantén «Giro» otra vez y elige Permitir.',
+        )
         return
       }
     }
@@ -201,12 +241,15 @@ export default function Remote() {
     setGyroOn(true)
     setGyroMsg(null)
     window.addEventListener('deviceorientation', tilt)
+    // Algunos Android solo mandan el absoluto: los dos a la vez no duplican
+    // el movimiento porque dos eventos iguales dan 0.
+    window.addEventListener('deviceorientationabsolute', tilt as EventListener)
   }
 
   useEffect(() => {
     return () => {
       window.removeEventListener('deviceorientation', tilt)
-      if (scrollTimer.current !== null) window.clearInterval(scrollTimer.current)
+      window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
     }
   }, [tilt])
 
@@ -228,6 +271,63 @@ export default function Remote() {
     setDraft(value)
     setLast(`texto: ${value}`)
   }
+
+  // Escanear el QR de la tele con la cámara del móvil: vale la foto del QR o
+  // una captura. Con la sala leída, el mando se queda enlazado al abrirlo.
+  const scanFile = (file: File) => {
+    setScanMsg('Leyendo el QR…')
+    const image = new Image()
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      // Una foto de la tele es enorme: 1600 px sobran para leer el QR.
+      const scale = Math.min(1, 1600 / Math.max(image.width, image.height))
+      canvas.width = Math.round(image.width * scale)
+      canvas.height = Math.round(image.height * scale)
+      const paint2d = canvas.getContext('2d')
+      if (!paint2d) {
+        setScanMsg('No se pudo leer la foto')
+        return
+      }
+      paint2d.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const pixels = paint2d.getImageData(0, 0, canvas.width, canvas.height)
+      const code = jsQR(pixels.data, pixels.width, pixels.height)
+      URL.revokeObjectURL(image.src)
+      if (!code) {
+        setScanMsg('No veo el QR: acerca la cámara, de frente y sin reflejos')
+        return
+      }
+      const room = roomFromQr(code.data)
+      if (!room) {
+        setScanMsg('Ese QR no es del mando de MauriceTV')
+        return
+      }
+      rememberRoom(room)
+      window.history.replaceState({}, '', `${window.location.pathname}?s=${room}`)
+      setConfig({ s: room })
+      setScanMsg(null)
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(image.src)
+      setScanMsg('No se pudo abrir la foto')
+    }
+    image.src = URL.createObjectURL(file)
+  }
+
+  const scanButton = (label: string, className: string) => (
+    <label className={className}>
+      {label}
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) scanFile(file)
+          event.target.value = ''
+        }}
+      />
+    </label>
+  )
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     try {
@@ -295,9 +395,11 @@ export default function Remote() {
         </p>
         <h1>Escanea el QR</h1>
         <p className="copy">
-          Abre el código que sale en el panel. Solo trae la sala: este mando no necesita instalar
-          nada, ni cuenta, ni estar en la misma wifi.
+          Escanea el código que sale en la tele con la cámara del móvil: el mando se queda enlazado
+          y lo puedes añadir a la pantalla de inicio. Sin instalar nada, ni cuenta, ni la misma wifi.
         </p>
+        {scanButton('Escanear el QR de la tele', 'scan')}
+        {scanMsg && <p className="scan-msg">{scanMsg}</p>}
       </main>
     )
   }
@@ -309,9 +411,12 @@ export default function Remote() {
           <span className="wordmark">MauriceTV</span>
           <span className="brand">mando</span>
         </p>
-        <div className={`status${online ? ' is-on' : ''}`}>
-          <span className="dot" />
-          {online ? 'Enlazado' : 'Conectando'}
+        <div className="head-actions">
+          <div className={`status${online ? ' is-on' : ''}`}>
+            <span className="dot" />
+            {online ? 'Enlazado' : 'Conectando'}
+          </div>
+          {scanButton('QR', 'scan-key')}
         </div>
       </header>
 
@@ -355,39 +460,60 @@ export default function Remote() {
             <div className="scroll" role="group" aria-label="Desplazar la ventana de la tele">
               <button
                 type="button"
-                onPointerDown={() => startScroll(-180)}
-                onPointerUp={stopScroll}
-                onPointerCancel={stopScroll}
-                onPointerLeave={stopScroll}
+                onPointerDown={() => {
+                  buzz(6)
+                  setScrollDir(-1)
+                }}
+                onPointerUp={() => setScrollDir(0)}
+                onPointerCancel={() => setScrollDir(0)}
+                onPointerLeave={() => setScrollDir(0)}
                 aria-label="Subir"
               >
                 ↑
               </button>
               <button
                 type="button"
-                onPointerDown={() => startScroll(180)}
-                onPointerUp={stopScroll}
-                onPointerCancel={stopScroll}
-                onPointerLeave={stopScroll}
+                onPointerDown={() => {
+                  buzz(6)
+                  setScrollDir(1)
+                }}
+                onPointerUp={() => setScrollDir(0)}
+                onPointerCancel={() => setScrollDir(0)}
+                onPointerLeave={() => setScrollDir(0)}
                 aria-label="Bajar"
               >
                 ↓
               </button>
             </div>
           </div>
-          <label className="sens">
-            <span>Sensibilidad</span>
-            <input
-              type="range"
-              min={0.4}
-              max={2.4}
-              step={0.1}
-              value={sens}
-              onChange={(event) => changeSens(Number(event.target.value))}
-              aria-label="Sensibilidad del touchpad y del giroscopio"
-            />
-            <b>{sens.toFixed(1)}×</b>
-          </label>
+          <div className="senses">
+            <label className="sens">
+              <span>Dedo</span>
+              <input
+                type="range"
+                min={0.4}
+                max={2.4}
+                step={0.1}
+                value={sens}
+                onChange={(event) => changeSens(Number(event.target.value))}
+                aria-label="Sensibilidad del touchpad"
+              />
+              <b>{sens.toFixed(1)}×</b>
+            </label>
+            <label className="sens">
+              <span>Giro</span>
+              <input
+                type="range"
+                min={0.4}
+                max={3}
+                step={0.1}
+                value={gyroSens}
+                onChange={(event) => changeGyroSens(Number(event.target.value))}
+                aria-label="Ganancia del giroscopio"
+              />
+              <b>{gyroSens.toFixed(1)}×</b>
+            </label>
+          </div>
           <button
             type="button"
             className={`gyro${gyroOn ? ' is-on' : ''}`}
@@ -522,6 +648,7 @@ export default function Remote() {
           sala {config.s} · build {__COMMIT__}
         </span>
         <span>{diag}</span>
+        {scanMsg && <span className="scan-msg">{scanMsg}</span>}
       </footer>
 
       {intro && (
