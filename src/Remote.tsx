@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import jsQR from 'jsqr'
+import './extra-field.css'
 import { APPS } from './apps'
 import { rememberRoom, rememberedRoom, startRoom } from './room'
-import type { Command, Room } from './room'
+import type { Command, Focus, Room } from './room'
 
 type Mode = 'touch' | 'keys' | 'apps'
 type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Backspace' | ' '
@@ -14,7 +15,7 @@ const GYRO_KEY = 'mando.gyro'
 const MODE_KEY = 'mando.mode'
 // Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
 const SPEED = 1100
-// Giroscopio: grados de giro a píxeles, por cada punto de su ganancia.
+// Giroscopio: grados de giro a pixeles, por cada punto de su ganancia.
 const TILT = 22
 
 function readNumber(key: string, fallback: number, min: number, max: number): number {
@@ -27,7 +28,7 @@ function readMode(): Mode {
   return saved === 'keys' || saved === 'apps' || saved === 'touch' ? saved : 'touch'
 }
 
-// El QR de la tele es el enlace del mando con ?s=sala: también vale la sala suelta.
+// El QR de la tele es el enlace del mando con ?s=sala: tambien vale la sala suelta.
 function roomFromQr(text: string): string | null {
   if (/^[a-z0-9]{8,20}$/.test(text)) return text
   try {
@@ -66,6 +67,8 @@ export default function Remote() {
   const [scrollDir, setScrollDir] = useState(0)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
+  // Campo con el foco en la tele: dice donde escribe el mando.
+  const [focus, setFocus] = useState<Focus | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
 
@@ -81,7 +84,7 @@ export default function Remote() {
   const streamRef = useRef<MediaStream | null>(null)
   const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
   // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
-  // después de soltar, así que sin esto el giro se quedaría encendido.
+  // despues de soltar, asi que sin esto el giro se quedaria encendido.
   const gyro = useRef<{ wanted: boolean; last: { beta: number; gamma: number } | null }>({
     wanted: false,
     last: null,
@@ -92,6 +95,7 @@ export default function Remote() {
     const session = startRoom('mando', config.s, {
       onLive: setOnline,
       onState: setPlaying,
+      onFocus: setFocus,
       onDebug: setDiag,
     })
     roomRef.current = session
@@ -110,13 +114,20 @@ export default function Remote() {
     gyroSensRef.current = gyroSens
   }, [gyroSens])
 
+  // Al cambiar de campo en la tele, la caja del mando empieza vacia: si no, el
+  // PIN de un campo se escribe en el siguiente.
+  const fieldKey = focus ? `${focus.label}|${focus.kind}|${focus.max}` : ''
+  useEffect(() => {
+    setDraft('')
+  }, [fieldKey])
+
   const send = useCallback((command: Command) => {
     roomRef.current?.send(command)
   }, [])
 
   // El punto sigue al dedo como un joystick: se aparta del centro al deslizar
   // y vuelve solo al soltar. El puntero de la tele corre con lo apartado que
-  // esté el punto, así que mantener el dedo a un lado sigue avanzando.
+  // este el punto, asi que mantener el dedo a un lado sigue avanzando.
   const paint = useCallback(() => {
     const knob = knobRef.current
     if (!knob) return
@@ -143,7 +154,7 @@ export default function Remote() {
   }, [touched, sens, send])
 
   // Scroll con rueda: arranca suave y acelera mientras se mantiene, en vez de
-  // saltos fijos, así la ventana se mueve como con un ratón.
+  // saltos fijos, asi la ventana se mueve como con un raton.
   useEffect(() => {
     if (!scrollDir) return
     let raf = 0
@@ -211,10 +222,15 @@ export default function Remote() {
     send({ k: 'media', v: value })
   }
 
-  // Giroscopio: con el botón pulsado, girar el móvil mueve el puntero. El
-  // primer evento solo marca la referencia, así que no salta al empezar.
-  // La ganancia es suya: girar el móvil no tiene por qué ir a la velocidad
-  // a la que se desliza el dedo.
+  // Volumen del sistema de la tele, no el del reproductor de la web.
+  const volume = (value: 'up' | 'down' | 'mute') => {
+    buzz()
+    setLast(value === 'mute' ? 'silencio' : `volumen ${value === 'up' ? '+' : '-'}`)
+    send({ k: 'vol', v: value })
+  }
+
+  // Giroscopio: con el boton pulsado, girar el movil mueve el puntero. El
+  // primer evento solo marca la referencia, asi que no salta al empezar.
   const tilt = useCallback(
     (event: DeviceOrientationEvent) => {
       const { beta, gamma } = event
@@ -225,7 +241,7 @@ export default function Remote() {
       const gain = TILT * gyroSensRef.current
       const dx = (gamma - previous.gamma) * gain
       const dy = (beta - previous.beta) * gain
-      // Dos eventos iguales (al escuchar también el absoluto) dan 0 y no suman.
+      // Dos eventos iguales (al escuchar tambien el absoluto) dan 0 y no suman.
       if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
       send({ k: 'ptr', dx, dy })
     },
@@ -251,40 +267,35 @@ export default function Remote() {
       )
       return
     }
-    // iOS pide permiso dentro de un toque: este botón lo es. Una vez negado,
-    // sigue negado hasta que se cambie a mano en los ajustes del sitio.
     if (typeof sensors.requestPermission === 'function') {
       try {
         const state = await sensors.requestPermission()
         if (state !== 'granted') {
           gyro.current.wanted = false
           setGyroMsg(
-            'Movimiento bloqueado. En Safari: «aA» → Ajustes del sitio web → Movimiento y orientación → Permitir. Luego vuelve a mantener «Giro».',
+            'Movimiento bloqueado. En Safari: «aA» -> Ajustes del sitio web -> Movimiento y orientacion -> Permitir. Luego vuelve a mantener «Giro».',
           )
           return
         }
       } catch {
         gyro.current.wanted = false
         setGyroMsg(
-          'iOS no ha dado el permiso. Recarga la página, mantén «Giro» otra vez y elige Permitir.',
+          'iOS no ha dado el permiso. Recarga la pagina, manten «Giro» otra vez y elige Permitir.',
         )
         return
       }
     }
-    // Si el dedo se levantó mientras iOS preguntaba, no se enciende nada.
+    // Si el dedo se levanto mientras iOS preguntaba, no se enciende nada.
     if (!gyro.current.wanted) return
     gyro.current.last = null
     setGyroOn(true)
     setGyroMsg(null)
     window.addEventListener('deviceorientation', tilt)
-    // Algunos Android solo mandan el absoluto: los dos a la vez no duplican
-    // el movimiento porque dos eventos iguales dan 0.
     window.addEventListener('deviceorientationabsolute', tilt as EventListener)
   }
 
   // El teclado manda lo que se escribe letra a letra, sin enviar el campo
-  // entero: así los PIN de Disney+ o Netflix pasan de casilla solos y el
-  // teclado del móvil no se cierra en cada dígito.
+  // entero: asi los PIN de Disney+ o Netflix pasan de casilla solos.
   const typeIn = (value: string) => {
     const previous = draft
     if (value === previous) return
@@ -293,7 +304,6 @@ export default function Remote() {
     } else if (value.length < previous.length && previous.startsWith(value)) {
       for (let index = 0; index < previous.length - value.length; index += 1) send({ k: 'erase' })
     } else {
-      // Autocorrección o pegado: se rehace el campo entero.
       for (let index = 0; index < previous.length; index += 1) send({ k: 'erase' })
       if (value) send({ k: 'text', v: value })
     }
@@ -315,11 +325,11 @@ export default function Remote() {
     setCamera(false)
   }
 
-  // Cámara en vivo: lee el QR sin sacar una foto, un fotograma cada ~220 ms.
+  // Camara en vivo: lee el QR sin sacar una foto, un fotograma cada ~220 ms.
   const openCamera = async () => {
     closeCamera()
     if (!navigator.mediaDevices?.getUserMedia) {
-      setScanMsg('Este navegador no deja usar la cámara: usa «Con una foto».')
+      setScanMsg('Este navegador no deja usar la camara: usa «Con una foto».')
       return
     }
     try {
@@ -330,7 +340,7 @@ export default function Remote() {
       setScanMsg(null)
       setCamera(true)
     } catch {
-      setScanMsg('No se pudo abrir la cámara. Da permiso o usa «Con una foto».')
+      setScanMsg('No se pudo abrir la camara. Da permiso o usa «Con una foto».')
     }
   }
 
@@ -348,9 +358,12 @@ export default function Remote() {
     const loop = (now: number) => {
       if (now - last > 220 && video.videoWidth && context) {
         last = now
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
-        context.drawImage(video, 0, 0)
+        // Un fotograma de 640 px sobra para leer un QR y cuesta una cuarta
+        // parte que el de la camara entera.
+        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+        canvas.width = Math.round(video.videoWidth * scale)
+        canvas.height = Math.round(video.videoHeight * scale)
+        context.drawImage(video, 0, 0, canvas.width, canvas.height)
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
         const code = jsQR(pixels.data, pixels.width, pixels.height)
         const room = code ? roomFromQr(code.data) : null
@@ -363,13 +376,13 @@ export default function Remote() {
     }
     raf = window.requestAnimationFrame(loop)
     return () => window.cancelAnimationFrame(raf)
-    // joinRoom solo cambia estados: vale la version de este render.
+    // joinRoom es estable para este uso: solo cambia estados.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera])
 
-  // Una foto también vale: para cuando la cámara no deja o hay poca luz.
+  // Una foto tambien vale: para cuando la camara no deja o hay poca luz.
   const scanFile = (file: File) => {
-    setScanMsg('Leyendo el QR…')
+    setScanMsg('Leyendo el QR...')
     const image = new Image()
     image.onload = () => {
       const canvas = document.createElement('canvas')
@@ -388,7 +401,7 @@ export default function Remote() {
       URL.revokeObjectURL(image.src)
       const room = code ? roomFromQr(code.data) : null
       if (!code) {
-        setScanMsg('No veo el QR: acerca la cámara, de frente y sin reflejos')
+        setScanMsg('No veo el QR: acerca la camara, de frente y sin reflejos')
         return
       }
       if (!room) {
@@ -419,8 +432,6 @@ export default function Remote() {
     } catch {
       /* captura opcional */
     }
-    // El punto arranca bajo el dedo y se aparta de ahí: un toque seco no mueve
-    // el puntero, solo hace clic.
     const box = event.currentTarget.getBoundingClientRect()
     radius.current = Math.max(60, Math.min(box.width, box.height) / 2 - 34)
     origin.current = { x: event.clientX, y: event.clientY }
@@ -433,19 +444,13 @@ export default function Remote() {
 
   const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!active.current) return
-    // iPhone delivers several points per frame; using them all is what makes the
-    // cursor travel smoothly instead of jumping.
     const native = event.nativeEvent
-    // The coalesced list can come back empty (some browsers, synthetic events),
-    // and then the cursor would not move at all: fall back to the event itself.
     const merged = native.getCoalescedEvents?.() ?? []
     const points = merged.length > 0 ? merged : [native]
     for (const point of points) {
       const dx = point.clientX - origin.current.x
       const dy = point.clientY - origin.current.y
       const limit = radius.current
-      // El punto se queda dentro del aro: al llegar al borde la tele sigue
-      // corriendo sin tener que arrastrar más.
       const length = Math.hypot(dx, dy)
       const scale = length > limit ? limit / length : 1
       const nx = dx * scale
@@ -506,12 +511,12 @@ export default function Remote() {
         </p>
         <h1>Escanea el QR</h1>
         <p className="copy">
-          Apunta con la cámara al código que sale en la tele y el mando se queda enlazado. Luego lo
-          puedes añadir a la pantalla de inicio: sin instalar nada, ni cuenta, ni la misma wifi.
+          Apunta con la camara al codigo que sale en la tele y el mando se queda enlazado. Luego lo
+          puedes anadir a la pantalla de inicio: sin instalar nada, ni cuenta, ni la misma wifi.
         </p>
         <div className="scan-row">
           <button type="button" className="scan" onClick={() => void openCamera()}>
-            Escanear con la cámara
+            Escanear con la camara
           </button>
           {fileScan}
         </div>
@@ -533,7 +538,12 @@ export default function Remote() {
             <span className="dot" />
             {online ? 'Enlazado' : 'Conectando'}
           </div>
-          <button type="button" className="scan-key" aria-label="Escanear el QR de la tele" onClick={() => void openCamera()}>
+          <button
+            type="button"
+            className="scan-key"
+            aria-label="Escanear el QR de la tele"
+            onClick={() => void openCamera()}
+          >
             QR
           </button>
         </div>
@@ -612,7 +622,7 @@ export default function Remote() {
                 onChange={(event) => changeSens(Number(event.target.value))}
                 aria-label="Sensibilidad del touchpad"
               />
-              <b>{sens.toFixed(1)}×</b>
+              <b>{sens.toFixed(1)}x</b>
             </label>
             <label className="sens">
               <span>Giro</span>
@@ -625,7 +635,7 @@ export default function Remote() {
                 onChange={(event) => changeGyroSens(Number(event.target.value))}
                 aria-label="Ganancia del giroscopio"
               />
-              <b>{gyroSens.toFixed(1)}×</b>
+              <b>{gyroSens.toFixed(1)}x</b>
             </label>
           </div>
           <button
@@ -635,9 +645,9 @@ export default function Remote() {
             onPointerUp={stopGyro}
             onPointerCancel={stopGyro}
             onPointerLeave={stopGyro}
-            aria-label="Mantén pulsado y mueve el móvil para mover el puntero"
+            aria-label="Manten pulsado y mueve el movil para mover el puntero"
           >
-            Giro <span>{gyroOn ? 'mueve el móvil' : 'mantén y mueve'}</span>
+            Giro <span>{gyroOn ? 'mueve el movil' : 'manten y mueve'}</span>
           </button>
           {gyroMsg && <p className="gyro-msg">{gyroMsg}</p>}
         </>
@@ -693,8 +703,13 @@ export default function Remote() {
         </div>
       )}
 
-      {/* El teclado del móvil escribe en el campo que tenga el foco en la tele:
-          buscador, usuario, contraseña o un PIN. */}
+      {focus && (
+        <p className="field">
+          {focus.kind === 'password' ? 'Escribiendo en el campo oculto' : `Escribiendo en "${focus.label}"`}
+          {focus.max > 0 ? ` · ${focus.max} caracteres` : ''}
+        </p>
+      )}
+
       <form
         className="typebar"
         onSubmit={(event) => {
@@ -707,7 +722,7 @@ export default function Remote() {
         <input
           value={draft}
           onChange={(event) => typeIn(event.target.value)}
-          placeholder="Escribe en el campo activo…"
+          placeholder="Escribe en el campo activo..."
           aria-label="Texto para el campo que tenga el foco en la tele"
           autoComplete="off"
           autoCorrect="off"
@@ -746,6 +761,18 @@ export default function Remote() {
         </span>
       </div>
 
+      <div className="vol" role="group" aria-label="Volumen de la tele">
+        <button type="button" onClick={() => volume('down')} aria-label="Bajar el volumen">
+          Vol -
+        </button>
+        <button type="button" onClick={() => volume('mute')}>
+          Mudo
+        </button>
+        <button type="button" onClick={() => volume('up')} aria-label="Subir el volumen">
+          Vol +
+        </button>
+      </div>
+
       <div className="actions">
         <button
           type="button"
@@ -758,8 +785,8 @@ export default function Remote() {
         >
           Inicio
         </button>
-        <button type="button" className="action" onClick={() => press('Backspace', 'atrás')}>
-          Atrás
+        <button type="button" className="action" onClick={() => press('Backspace', 'atras')}>
+          Atras
         </button>
         <button type="button" className="action action--ok" onClick={() => press('Enter', 'ok')}>
           Elegir
