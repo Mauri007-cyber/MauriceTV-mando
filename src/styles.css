@@ -627,10 +627,29 @@ button {
   gap: 12px;
 }
 
+/* La pantalla de escanear es la de primer arranque: aun no hay canal con el
+   panel, asi que no puede saber del interruptor y usa el sistema visual del
+   diseno siempre. Es la unica pantalla fuera del interruptor. */
 .remote--empty h1 {
   margin: 0;
-  font-size: 30px;
-  letter-spacing: -0.02em;
+  font-size: clamp(28px, 9vw, 38px);
+  letter-spacing: -0.03em;
+}
+
+.remote--empty .scan {
+  min-height: 54px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(120deg, var(--cyan), #9ef4ff);
+  color: #04050c;
+  font-weight: 700;
+}
+
+.remote--empty .scan--ghost {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0d1526;
+  color: var(--ink);
+  font-weight: 500;
 }
 
 .remote--empty .copy {
