@@ -70,6 +70,9 @@ export default function Remote() {
   const [focus, setFocus] = useState<Focus | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
+  // Piel nueva: la enciende el interruptor de Ajustes del panel y llega por el
+  // canal, porque el mando es otro origen.
+  const [piel, setPiel] = useState(false)
 
   const roomRef = useRef<Room | null>(null)
   const knobRef = useRef<HTMLSpanElement | null>(null)
@@ -96,6 +99,7 @@ export default function Remote() {
       onLive: setOnline,
       onState: setPlaying,
       onFocus: setFocus,
+      onSkin: setPiel,
       onDebug: setDiag,
     })
     roomRef.current = session
@@ -581,7 +585,7 @@ export default function Remote() {
   }
 
   return (
-    <main className="remote">
+    <main className={`remote${piel ? ' remote--piel' : ''}`}>
       <header className="head">
         <p className="brandline">
           <span className="wordmark">MauriceTV</span>
