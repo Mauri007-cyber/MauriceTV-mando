@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import jsQR from 'jsqr'
-import './extra-field.css'
 import { APPS } from './apps'
 import { rememberRoom, rememberedRoom, startRoom } from './room'
 import type { Command, Focus, Room } from './room'
