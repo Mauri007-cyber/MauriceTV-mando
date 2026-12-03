@@ -788,10 +788,3 @@ button {
   font-size: 13px;
   font-weight: 600;
 }
-
-@media (hover: hover) and (min-width: 640px) {
-  .remote {
-    max-width: 430px;
-    margin: 0 auto;
-  }
-}
