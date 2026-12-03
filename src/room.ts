@@ -26,7 +26,7 @@ export type RoomHandlers = {
   onCommand?: (command: Command) => void
   onState?: (on: boolean) => void
   onFocus?: (focus: Focus | null) => void
-  // La piel la decide el interruptor de Ajustes del panel, no este movil.
+  // La piel la manda el panel por el canal, no este movil.
   onSkin?: (on: boolean) => void
   onRemotes?: (count: number) => void
   onLive?: (live: boolean) => void

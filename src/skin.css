@@ -1,8 +1,7 @@
 /*
  * Piel del mando: el mismo sistema visual que el panel (superficie, hairline y
- * rotulos en mono), solo cuando el interruptor «Probar el diseno» de Ajustes
- * esta encendido y el panel se lo dice al mando por el canal. Sin la clase
- * .remote--piel no se aplica nada.
+ * rotulos en mono). El panel se la manda al mando por el canal, siempre, porque
+ * el mando es otro origen. Sin la clase .remote--piel no se aplica nada.
  *
  * No toca el touchpad, OK, Atras ni Inicio: aqui no hay ninguna regla para
  * .pad, .reticle, .pad-grid, .pad-hint, .scroll, .key ni .action.

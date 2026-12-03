@@ -1,5 +1,5 @@
-// Pruebas del mando sin navegador: la piel la decide el interruptor del panel
-// (llega por el canal) y los cuatro controles de siempre se quedan igual.
+// Pruebas del mando sin navegador: la piel la manda el panel por el canal y
+// los cuatro controles de siempre se quedan igual.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
