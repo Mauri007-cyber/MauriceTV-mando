@@ -11,6 +11,7 @@ type Config = { s: string }
 
 const SENS_KEY = 'mando.sens'
 const GYRO_KEY = 'mando.gyro'
+const MODE_KEY = 'mando.mode'
 // Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
 const SPEED = 1100
 // Giroscopio: grados de giro a píxeles, por cada punto de su ganancia.
@@ -19,6 +20,11 @@ const TILT = 22
 function readNumber(key: string, fallback: number, min: number, max: number): number {
   const raw = Number(localStorage.getItem(key))
   return Number.isFinite(raw) && raw >= min && raw <= max ? raw : fallback
+}
+
+function readMode(): Mode {
+  const saved = localStorage.getItem(MODE_KEY)
+  return saved === 'keys' || saved === 'apps' || saved === 'touch' ? saved : 'touch'
 }
 
 // El QR de la tele es el enlace del mando con ?s=sala: también vale la sala suelta.
@@ -46,7 +52,7 @@ function readConfig(): Config | null {
 
 export default function Remote() {
   const [config, setConfig] = useState<Config | null>(readConfig)
-  const [mode, setMode] = useState<Mode>('touch')
+  const [mode, setMode] = useState<Mode>(readMode)
   const [online, setOnline] = useState(false)
   const [touched, setTouched] = useState(false)
   const [last, setLast] = useState('')
@@ -59,6 +65,7 @@ export default function Remote() {
   const [gyroMsg, setGyroMsg] = useState<string | null>(null)
   const [scrollDir, setScrollDir] = useState(0)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
+  const [camera, setCamera] = useState(false)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
 
@@ -69,10 +76,14 @@ export default function Remote() {
   const radius = useRef(120)
   const moved = useRef(0)
   const active = useRef(false)
-  const sensRef = useRef(sens)
   const gyroSensRef = useRef(gyroSens)
-  const gyro = useRef<{ on: boolean; last: { beta: number; gamma: number } | null }>({
-    on: false,
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
+  // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
+  // después de soltar, así que sin esto el giro se quedaría encendido.
+  const gyro = useRef<{ wanted: boolean; last: { beta: number; gamma: number } | null }>({
+    wanted: false,
     last: null,
   })
 
@@ -94,10 +105,6 @@ export default function Remote() {
     const timer = window.setTimeout(() => setIntro(false), 3000)
     return () => window.clearTimeout(timer)
   }, [])
-
-  useEffect(() => {
-    sensRef.current = sens
-  }, [sens])
 
   useEffect(() => {
     gyroSensRef.current = gyroSens
@@ -163,6 +170,11 @@ export default function Remote() {
     localStorage.setItem(GYRO_KEY, String(value))
   }
 
+  const chooseMode = (next: Mode) => {
+    setMode(next)
+    localStorage.setItem(MODE_KEY, next)
+  }
+
   const buzz = (ms = 10) => {
     if ('vibrate' in navigator) navigator.vibrate?.(ms)
   }
@@ -171,6 +183,25 @@ export default function Remote() {
     setLast(label)
     buzz()
     send({ k: 'key', v: key })
+  }
+
+  // Cruceta: un toque manda una flecha; mantenerla repite hasta soltar.
+  const startHold = (key: Key, label: string) => {
+    press(key, label)
+    stopHold()
+    const delay = window.setTimeout(() => {
+      if (!holdTimer.current) return
+      holdTimer.current.loop = window.setInterval(() => send({ k: 'key', v: key }), 110)
+    }, 380)
+    holdTimer.current = { delay, loop: null }
+  }
+
+  const stopHold = () => {
+    const current = holdTimer.current
+    if (!current) return
+    window.clearTimeout(current.delay)
+    if (current.loop) window.clearInterval(current.loop)
+    holdTimer.current = null
   }
 
   const media = (value: 'play' | 'pause') => {
@@ -186,7 +217,6 @@ export default function Remote() {
   // a la que se desliza el dedo.
   const tilt = useCallback(
     (event: DeviceOrientationEvent) => {
-      if (!gyro.current.on) return
       const { beta, gamma } = event
       if (beta === null || gamma === null) return
       const previous = gyro.current.last
@@ -203,17 +233,19 @@ export default function Remote() {
   )
 
   const stopGyro = useCallback(() => {
-    gyro.current = { on: false, last: null }
+    gyro.current = { wanted: false, last: null }
     setGyroOn(false)
     window.removeEventListener('deviceorientation', tilt)
     window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
   }, [tilt])
 
   const startGyro = async () => {
+    gyro.current.wanted = true
     const sensors = (
       window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }
     ).DeviceOrientationEvent
     if (!sensors) {
+      gyro.current.wanted = false
       setGyroMsg(
         'Este navegador no da el sensor de giro. Abre el enlace del mando en Chrome (Android) o Safari (iPhone).',
       )
@@ -225,19 +257,23 @@ export default function Remote() {
       try {
         const state = await sensors.requestPermission()
         if (state !== 'granted') {
+          gyro.current.wanted = false
           setGyroMsg(
             'Movimiento bloqueado. En Safari: «aA» → Ajustes del sitio web → Movimiento y orientación → Permitir. Luego vuelve a mantener «Giro».',
           )
           return
         }
       } catch {
+        gyro.current.wanted = false
         setGyroMsg(
           'iOS no ha dado el permiso. Recarga la página, mantén «Giro» otra vez y elige Permitir.',
         )
         return
       }
     }
-    gyro.current = { on: true, last: null }
+    // Si el dedo se levantó mientras iOS preguntaba, no se enciende nada.
+    if (!gyro.current.wanted) return
+    gyro.current.last = null
     setGyroOn(true)
     setGyroMsg(null)
     window.addEventListener('deviceorientation', tilt)
@@ -245,13 +281,6 @@ export default function Remote() {
     // el movimiento porque dos eventos iguales dan 0.
     window.addEventListener('deviceorientationabsolute', tilt as EventListener)
   }
-
-  useEffect(() => {
-    return () => {
-      window.removeEventListener('deviceorientation', tilt)
-      window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
-    }
-  }, [tilt])
 
   // El teclado manda lo que se escribe letra a letra, sin enviar el campo
   // entero: así los PIN de Disney+ o Netflix pasan de casilla solos y el
@@ -272,8 +301,73 @@ export default function Remote() {
     setLast(`texto: ${value}`)
   }
 
-  // Escanear el QR de la tele con la cámara del móvil: vale la foto del QR o
-  // una captura. Con la sala leída, el mando se queda enlazado al abrirlo.
+  const joinRoom = (room: string) => {
+    rememberRoom(room)
+    window.history.replaceState({}, '', `${window.location.pathname}?s=${room}`)
+    setConfig({ s: room })
+    setScanMsg(null)
+    setCamera(false)
+  }
+
+  const closeCamera = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    setCamera(false)
+  }
+
+  // Cámara en vivo: lee el QR sin sacar una foto, un fotograma cada ~220 ms.
+  const openCamera = async () => {
+    closeCamera()
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanMsg('Este navegador no deja usar la cámara: usa «Con una foto».')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+      })
+      streamRef.current = stream
+      setScanMsg(null)
+      setCamera(true)
+    } catch {
+      setScanMsg('No se pudo abrir la cámara. Da permiso o usa «Con una foto».')
+    }
+  }
+
+  useEffect(() => {
+    if (!camera) return
+    const video = videoRef.current
+    const stream = streamRef.current
+    if (!video || !stream) return
+    video.srcObject = stream
+    void video.play().catch(() => {})
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    let raf = 0
+    let last = 0
+    const loop = (now: number) => {
+      if (now - last > 220 && video.videoWidth && context) {
+        last = now
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        context.drawImage(video, 0, 0)
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+        const code = jsQR(pixels.data, pixels.width, pixels.height)
+        const room = code ? roomFromQr(code.data) : null
+        if (room) {
+          joinRoom(room)
+          return
+        }
+      }
+      raf = window.requestAnimationFrame(loop)
+    }
+    raf = window.requestAnimationFrame(loop)
+    return () => window.cancelAnimationFrame(raf)
+    // joinRoom solo cambia estados: vale la version de este render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera])
+
+  // Una foto también vale: para cuando la cámara no deja o hay poca luz.
   const scanFile = (file: File) => {
     setScanMsg('Leyendo el QR…')
     const image = new Image()
@@ -283,28 +377,25 @@ export default function Remote() {
       const scale = Math.min(1, 1600 / Math.max(image.width, image.height))
       canvas.width = Math.round(image.width * scale)
       canvas.height = Math.round(image.height * scale)
-      const paint2d = canvas.getContext('2d')
-      if (!paint2d) {
+      const context = canvas.getContext('2d')
+      if (!context) {
         setScanMsg('No se pudo leer la foto')
         return
       }
-      paint2d.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const pixels = paint2d.getImageData(0, 0, canvas.width, canvas.height)
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
       const code = jsQR(pixels.data, pixels.width, pixels.height)
       URL.revokeObjectURL(image.src)
+      const room = code ? roomFromQr(code.data) : null
       if (!code) {
         setScanMsg('No veo el QR: acerca la cámara, de frente y sin reflejos')
         return
       }
-      const room = roomFromQr(code.data)
       if (!room) {
         setScanMsg('Ese QR no es del mando de MauriceTV')
         return
       }
-      rememberRoom(room)
-      window.history.replaceState({}, '', `${window.location.pathname}?s=${room}`)
-      setConfig({ s: room })
-      setScanMsg(null)
+      joinRoom(room)
     }
     image.onerror = () => {
       URL.revokeObjectURL(image.src)
@@ -313,21 +404,14 @@ export default function Remote() {
     image.src = URL.createObjectURL(file)
   }
 
-  const scanButton = (label: string, className: string) => (
-    <label className={className}>
-      {label}
-      <input
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file) scanFile(file)
-          event.target.value = ''
-        }}
-      />
-    </label>
-  )
+  useEffect(() => {
+    return () => {
+      window.removeEventListener('deviceorientation', tilt)
+      window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
+      stopHold()
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+    }
+  }, [tilt])
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     try {
@@ -386,6 +470,33 @@ export default function Remote() {
     }
   }
 
+  const fileScan = (
+    <label className="scan scan--ghost">
+      Con una foto
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) scanFile(file)
+          event.target.value = ''
+        }}
+      />
+    </label>
+  )
+
+  const cameraView = camera && (
+    <div className="camera">
+      <video ref={videoRef} playsInline muted />
+      <span className="camera-frame" aria-hidden="true" />
+      <p className="camera-hint">Apunta al QR de la tele</p>
+      <button type="button" onClick={closeCamera}>
+        Cancelar
+      </button>
+    </div>
+  )
+
   if (!config) {
     return (
       <main className="remote remote--empty">
@@ -395,11 +506,17 @@ export default function Remote() {
         </p>
         <h1>Escanea el QR</h1>
         <p className="copy">
-          Escanea el código que sale en la tele con la cámara del móvil: el mando se queda enlazado
-          y lo puedes añadir a la pantalla de inicio. Sin instalar nada, ni cuenta, ni la misma wifi.
+          Apunta con la cámara al código que sale en la tele y el mando se queda enlazado. Luego lo
+          puedes añadir a la pantalla de inicio: sin instalar nada, ni cuenta, ni la misma wifi.
         </p>
-        {scanButton('Escanear el QR de la tele', 'scan')}
+        <div className="scan-row">
+          <button type="button" className="scan" onClick={() => void openCamera()}>
+            Escanear con la cámara
+          </button>
+          {fileScan}
+        </div>
         {scanMsg && <p className="scan-msg">{scanMsg}</p>}
+        {cameraView}
       </main>
     )
   }
@@ -416,7 +533,9 @@ export default function Remote() {
             <span className="dot" />
             {online ? 'Enlazado' : 'Conectando'}
           </div>
-          {scanButton('QR', 'scan-key')}
+          <button type="button" className="scan-key" aria-label="Escanear el QR de la tele" onClick={() => void openCamera()}>
+            QR
+          </button>
         </div>
       </header>
 
@@ -434,7 +553,7 @@ export default function Remote() {
             role="tab"
             aria-selected={mode === id}
             className={`tab${mode === id ? ' is-on' : ''}`}
-            onClick={() => setMode(id)}
+            onClick={() => chooseMode(id)}
           >
             {label}
           </button>
@@ -458,32 +577,27 @@ export default function Remote() {
               <span className="pad-hint">Desliza · toca para clic</span>
             </div>
             <div className="scroll" role="group" aria-label="Desplazar la ventana de la tele">
-              <button
-                type="button"
-                onPointerDown={() => {
-                  buzz(6)
-                  setScrollDir(-1)
-                }}
-                onPointerUp={() => setScrollDir(0)}
-                onPointerCancel={() => setScrollDir(0)}
-                onPointerLeave={() => setScrollDir(0)}
-                aria-label="Subir"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                onPointerDown={() => {
-                  buzz(6)
-                  setScrollDir(1)
-                }}
-                onPointerUp={() => setScrollDir(0)}
-                onPointerCancel={() => setScrollDir(0)}
-                onPointerLeave={() => setScrollDir(0)}
-                aria-label="Bajar"
-              >
-                ↓
-              </button>
+              {(
+                [
+                  [-1, '↑', 'Subir'],
+                  [1, '↓', 'Bajar'],
+                ] as [number, string, string][]
+              ).map(([dir, glyph, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onPointerDown={() => {
+                    buzz(6)
+                    setScrollDir(dir)
+                  }}
+                  onPointerUp={() => setScrollDir(0)}
+                  onPointerCancel={() => setScrollDir(0)}
+                  onPointerLeave={() => setScrollDir(0)}
+                  aria-label={label}
+                >
+                  {glyph}
+                </button>
+              ))}
             </div>
           </div>
           <div className="senses">
@@ -531,21 +645,31 @@ export default function Remote() {
 
       {mode === 'keys' && (
         <div className="dpad">
-          <button type="button" className="key up" onClick={() => press('ArrowUp', 'arriba')} aria-label="Arriba">
-            ↑
-          </button>
-          <button type="button" className="key left" onClick={() => press('ArrowLeft', 'izquierda')} aria-label="Izquierda">
-            ←
-          </button>
-          <button type="button" className="key ok" onClick={() => press('Enter', 'ok')} aria-label="Aceptar">
-            OK
-          </button>
-          <button type="button" className="key right" onClick={() => press('ArrowRight', 'derecha')} aria-label="Derecha">
-            →
-          </button>
-          <button type="button" className="key down" onClick={() => press('ArrowDown', 'abajo')} aria-label="Abajo">
-            ↓
-          </button>
+          {(
+            [
+              ['ArrowUp', 'arriba', '↑', 'key up'],
+              ['ArrowLeft', 'izquierda', '←', 'key left'],
+              ['Enter', 'ok', 'OK', 'key ok'],
+              ['ArrowRight', 'derecha', '→', 'key right'],
+              ['ArrowDown', 'abajo', '↓', 'key down'],
+            ] as [Key, string, string, string][]
+          ).map(([key, label, glyph, className]) => (
+            <button
+              key={label}
+              type="button"
+              className={className}
+              onPointerDown={() => startHold(key, label)}
+              onPointerUp={stopHold}
+              onPointerCancel={stopHold}
+              onPointerLeave={stopHold}
+              onClick={(event) => {
+                if (event.detail === 0) press(key, label)
+              }}
+              aria-label={label}
+            >
+              {glyph}
+            </button>
+          ))}
         </div>
       )}
 
@@ -650,6 +774,8 @@ export default function Remote() {
         <span>{diag}</span>
         {scanMsg && <span className="scan-msg">{scanMsg}</span>}
       </footer>
+
+      {cameraView}
 
       {intro && (
         <div className="intro" aria-hidden="true">
