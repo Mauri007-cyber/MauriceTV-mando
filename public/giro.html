@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Prueba del giro · MauriceTV</title>
+<style>
+  html, body { margin: 0; }
+  body {
+    min-height: 100svh;
+    padding: 18px 16px 26px;
+    background: #05070c;
+    color: #e8eefb;
+    font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+    display: grid;
+    gap: 16px;
+    align-content: start;
+    box-sizing: border-box;
+  }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  p { margin: 0; color: #9ab0d8; font-size: 13px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+  dt { color: #9ab0d8; }
+  dd { margin: 0; color: #5ee7ff; word-break: break-word; }
+  button {
+    min-height: 52px;
+    border-radius: 12px;
+    border: 1px solid rgba(94, 231, 255, 0.45);
+    background: rgba(94, 231, 255, 0.12);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+  }
+  button.stop { border-color: rgba(255, 94, 168, 0.45); background: rgba(255, 94, 168, 0.1); }
+  pre {
+    margin: 0;
+    padding: 12px;
+    border-radius: 12px;
+    background: #0b1120;
+    border: 1px solid #1b2436;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #c9d8f2;
+  }
+  a { color: #5ee7ff; }
+</style>
+</head>
+<body>
+  <h1>Prueba del giro</h1>
+  <p>Esta página solo sirve para ver si el móvil manda el giro (orientación y velocidad). Si aquí no llegan eventos, el mando tampoco los puede recibir.</p>
+
+  <dl>
+    <dt>Sensor de giro</dt>
+    <dd id="existe">comprobando…</dd>
+    <dt>Pide permiso</dt>
+    <dd id="permiso">comprobando…</dd>
+    <dt>Dónde se abrió</dt>
+    <dd id="donde">comprobando…</dd>
+  </dl>
+
+  <button id="pedir" type="button">Pedir permiso y escuchar</button>
+  <button id="parar" type="button" class="stop">Parar</button>
+
+  <pre id="diag">Esperando…</pre>
+
+  <p><a href="../">← Volver al mando</a></p>
+
+<script>
+(() => {
+  const existe = document.getElementById('existe')
+  const permiso = document.getElementById('permiso')
+  const donde = document.getElementById('donde')
+  const pedir = document.getElementById('pedir')
+  const parar = document.getElementById('parar')
+  const diag = document.getElementById('diag')
+
+  const sensor = window.DeviceOrientationEvent
+  existe.textContent = sensor ? 'sí' : 'no (este navegador no tiene el evento)'
+  permiso.textContent =
+    sensor && typeof sensor.requestPermission === 'function'
+      ? 'sí (iPhone/iPad)'
+      : 'no (no hace falta)'
+  donde.textContent = window.matchMedia('(display-mode: standalone)').matches
+    ? 'añadido a la pantalla de inicio'
+    : 'pestaña del navegador'
+
+  let orient = 0
+  let motion = 0
+  let beta = null
+  let gamma = null
+  let vel = null
+  let aviso = ''
+
+  const pinta = () => {
+    diag.textContent = [
+      `orientación: ${orient} eventos${
+        beta === null ? '' : ` · beta ${beta.toFixed(1)} · gamma ${gamma.toFixed(1)}`
+      }`,
+      `movimiento: ${motion} eventos${
+        vel === null ? '' : ` · giro ${vel.beta.toFixed(1)}/s y ${vel.gamma.toFixed(1)}/s`
+      }`,
+      aviso || 'Gira el móvil para ver si los números se mueven.',
+    ].join('\n')
+  }
+
+  const orientacion = (event) => {
+    orient += 1
+    if (typeof event.beta === 'number') beta = event.beta
+    if (typeof event.gamma === 'number') gamma = event.gamma
+    if (orient === 1) aviso = ''
+    pinta()
+  }
+
+  const movimiento = (event) => {
+    if (!event.rotationRate) return
+    motion += 1
+    vel = {
+      beta: event.rotationRate.beta ?? 0,
+      gamma: event.rotationRate.gamma ?? 0,
+    }
+    if (motion === 1) aviso = ''
+    pinta()
+  }
+
+  const escucha = () => {
+    window.addEventListener('deviceorientation', orientacion)
+    window.addEventListener('deviceorientationabsolute', orientacion)
+    window.addEventListener('devicemotion', movimiento)
+    window.setTimeout(() => {
+      if (orient + motion === 0) {
+        aviso =
+          'No llega nada: en iPhone permite Movimiento en Ajustes → Safari → Movimiento y orientación; si estás dentro de otra app, abre el enlace en Chrome o Safari.'
+        pinta()
+      }
+    }, 2000)
+  }
+
+  pedir.addEventListener('click', async () => {
+    pinta()
+    const pidePermiso = sensor && typeof sensor.requestPermission === 'function'
+    if (pidePermiso) {
+      try {
+        const estado = await sensor.requestPermission()
+        if (estado !== 'granted') {
+          aviso =
+            'El permiso quedó denegado: ve a Ajustes → Safari → Movimiento y orientación → Permitir y recarga.'
+          pinta()
+          return
+        }
+      } catch {
+        aviso = 'iOS no ha mostrado el permiso: recarga esta página y vuelve a tocar.'
+        pinta()
+        return
+      }
+    }
+    escucha()
+    aviso = 'Escuchando…'
+    pinta()
+  })
+
+  parar.addEventListener('click', () => {
+    window.removeEventListener('deviceorientation', orientacion)
+    window.removeEventListener('deviceorientationabsolute', orientacion)
+    window.removeEventListener('devicemotion', movimiento)
+    aviso = 'Parado.'
+    pinta()
+  })
+
+  pinta()
+})()
+</script>
+</body>
+</html>
