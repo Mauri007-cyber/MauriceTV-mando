@@ -628,8 +628,8 @@ button {
 }
 
 /* La pantalla de escanear es la de primer arranque: aun no hay canal con el
-   panel, asi que no puede saber del interruptor y usa el sistema visual del
-   diseno siempre. Es la unica pantalla fuera del interruptor. */
+   panel, asi que no recibe la piel por el canal y usa el sistema visual del
+   diseno directamente. */
 .remote--empty h1 {
   margin: 0;
   font-size: clamp(28px, 9vw, 38px);
