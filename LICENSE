@@ -1,0 +1,24 @@
+MauriceTV mando
+Copyright (c) 2026 Mauri (Mauri007-cyber). Todos los derechos reservados.
+
+Este repositorio se publica para que se pueda leer y para que cualquiera pueda
+abrir el mando y usarlo desde el movil. NO se concede ninguna licencia sobre el
+codigo: sin un permiso escrito del autor no se permite copiar, pegar, modificar,
+publicar, distribuir ni reutilizar el codigo (ni partes de el, ni el diseno) en
+otros proyectos, ni venderlo.
+
+Se puede:
+  - abrir el mando y usarlo con el panel de MauriceTV;
+  - enlazar a este repositorio y a la web publicada.
+
+Las librerias de terceros que van dentro (React, Vite, PeerJS, jsQR y demas)
+mantienen sus propias licencias; se pueden consultar en package.json y en la
+documentacion de cada una.
+
+--------------------------------------------------------------------------------
+
+All rights reserved. This source is published for reading and for using the
+remote. No permission is granted to copy, modify, publish, distribute or reuse
+this code, in whole or in part, or its design, without the author's prior
+written permission. Third-party libraries bundled with the app keep their own
+licenses.
