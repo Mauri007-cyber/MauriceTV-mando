@@ -7,10 +7,14 @@ export type Command =
   | { k: 'click' }
   | { k: 'app'; id: string }
   | { k: 'media'; v: 'play' | 'pause' }
+  | { k: 'vol'; v: 'up' | 'down' | 'mute' }
   | { k: 'text'; v: string }
   | { k: 'erase' }
   | { k: 'home' }
   | { k: 'scroll'; dy: number }
+
+// Campo con el foco en la tele: dice donde escribe el mando.
+export type Focus = { label: string; kind: 'text' | 'password'; max: number }
 
 export type Room = {
   send: (command: Command) => void
@@ -21,6 +25,7 @@ export type Room = {
 export type RoomHandlers = {
   onCommand?: (command: Command) => void
   onState?: (on: boolean) => void
+  onFocus?: (focus: Focus | null) => void
   onRemotes?: (count: number) => void
   onLive?: (live: boolean) => void
   onDebug?: (text: string) => void
@@ -128,8 +133,9 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     next.on('data', (raw) => {
       heardAt = Date.now()
       awaiting = false
-      const message = raw as { t?: string; on?: boolean }
+      const message = raw as { t?: string; on?: boolean; f?: Focus | null }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
+      if (message.t === 'focus') handlers.onFocus?.(message.f ?? null)
     })
     next.on('close', lost)
     next.on('error', lost)
