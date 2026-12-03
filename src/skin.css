@@ -1,0 +1,96 @@
+/*
+ * Piel del mando: el mismo sistema visual que el panel (superficie, hairline y
+ * rotulos en mono), solo cuando el interruptor «Probar el diseno» de Ajustes
+ * esta encendido y el panel se lo dice al mando por el canal. Sin la clase
+ * .remote--piel no se aplica nada.
+ *
+ * No toca el touchpad, OK, Atras ni Inicio: aqui no hay ninguna regla para
+ * .pad, .reticle, .pad-grid, .pad-hint, .scroll, .key ni .action.
+ */
+.remote--piel {
+  --piel-sup: #0d1526;
+  --piel-linea: rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(70% 40% at 50% -6%, rgba(94, 231, 255, 0.12), transparent 70%),
+    radial-gradient(55% 45% at 105% 105%, rgba(255, 79, 216, 0.08), transparent 70%),
+    var(--bg);
+}
+
+.remote--piel .head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--piel-linea);
+}
+
+/* Una superficie y un hairline para todo lo que no es mando puro. */
+.remote--piel .tabs,
+.remote--piel .senses,
+.remote--piel .gyro,
+.remote--piel .app,
+.remote--piel .typebar input,
+.remote--piel .type-key,
+.remote--piel .vol button {
+  border-color: var(--piel-linea);
+  background: var(--piel-sup);
+}
+
+.remote--piel .tabs,
+.remote--piel .senses {
+  border-radius: 16px;
+}
+
+.remote--piel .gyro,
+.remote--piel .app,
+.remote--piel .typebar input,
+.remote--piel .type-key,
+.remote--piel .type-send,
+.remote--piel .vol button {
+  border-radius: 12px;
+}
+
+.remote--piel .scan-key {
+  border-radius: 13px;
+  border-color: var(--piel-linea);
+  background: var(--piel-sup);
+}
+
+/* Modos: rotulo en mono y la activa en cian sobre el cristal, sin degradado. */
+.remote--piel .tab {
+  border-radius: 11px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.remote--piel .tab.is-on {
+  color: var(--cyan);
+  background: rgba(94, 231, 255, 0.13);
+  box-shadow: inset 0 0 0 1px rgba(94, 231, 255, 0.38);
+}
+
+.remote--piel .senses {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.remote--piel .gyro.is-on {
+  border-color: rgba(94, 231, 255, 0.45);
+  background: rgba(94, 231, 255, 0.1);
+}
+
+.remote--piel .app {
+  min-height: 58px;
+}
+
+/* Play/Pausa mantiene el cian; el volumen se queda en gris como el resto. */
+.remote--piel .media button {
+  border-radius: 12px;
+  border-color: rgba(94, 231, 255, 0.35);
+  background: rgba(94, 231, 255, 0.09);
+}
+
+.remote--piel .foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--piel-linea);
+}

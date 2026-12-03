@@ -1,0 +1,35 @@
+// Pruebas del mando sin navegador: la piel la decide el interruptor del panel
+// (llega por el canal) y los cuatro controles de siempre se quedan igual.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+const src = fileURLToPath(new URL('../src/', import.meta.url))
+const leer = (fichero) => readFileSync(join(src, fichero), 'utf8')
+// Sin comentarios: nombrar un selector para decir que no se toca no cuenta.
+const piel = leer('skin.css').replace(/\/\*[\s\S]*?\*\//g, '')
+const remoto = leer('Remote.tsx')
+const sala = leer('room.ts')
+
+test('la piel no toca el touchpad, OK, Atras ni Inicio', () => {
+  for (const selector of ['pad', 'pad-grid', 'pad-hint', 'reticle', 'scroll', 'key', 'action']) {
+    assert.doesNotMatch(piel, new RegExp(`\\.${selector}(?![\\w-])`), `la piel estiliza .${selector}`)
+  }
+})
+
+test('cada regla de la piel cuelga de .remote--piel', () => {
+  const sueltas = [...piel.matchAll(/(^|})\s*([^{}@]+)\{/g)]
+    .map((m) => m[2].trim())
+    .filter((selectores) => selectores && !selectores.split(',').every((uno) => uno.trim().startsWith('.remote--piel')))
+  assert.deepEqual(sueltas, [], `reglas de la piel sin .remote--piel: ${sueltas.join(' | ')}`)
+})
+
+test('el mando enciende la piel solo si el panel se lo dice', () => {
+  assert.match(remoto, /const \[piel, setPiel\] = useState\(false\)/)
+  assert.match(remoto, /onSkin: setPiel/)
+  assert.match(remoto, /className=\{`remote\$\{piel \? ' remote--piel' : ''\}`\}/)
+  assert.match(sala, /onSkin\?: \(on: boolean\) => void/)
+  assert.match(sala, /message\.t === 'skin'/)
+})

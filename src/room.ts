@@ -26,6 +26,8 @@ export type RoomHandlers = {
   onCommand?: (command: Command) => void
   onState?: (on: boolean) => void
   onFocus?: (focus: Focus | null) => void
+  // La piel la decide el interruptor de Ajustes del panel, no este movil.
+  onSkin?: (on: boolean) => void
   onRemotes?: (count: number) => void
   onLive?: (live: boolean) => void
   onDebug?: (text: string) => void
@@ -135,6 +137,7 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
       awaiting = false
       const message = raw as { t?: string; on?: boolean; f?: Focus | null }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
+      if (message.t === 'skin' && typeof message.on === 'boolean') handlers.onSkin?.(message.on)
       if (message.t === 'focus') handlers.onFocus?.(message.f ?? null)
     })
     next.on('close', lost)
