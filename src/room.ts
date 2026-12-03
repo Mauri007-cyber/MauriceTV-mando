@@ -1,3 +1,6 @@
+import Peer from 'peerjs'
+import type { DataConnection } from 'peerjs'
+
 export type Command =
   | { k: 'key'; v: string }
   | { k: 'ptr'; dx: number; dy: number }
