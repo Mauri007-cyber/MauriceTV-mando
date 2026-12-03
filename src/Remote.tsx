@@ -84,9 +84,10 @@ export default function Remote() {
   const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
   // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
   // después de soltar, así que sin esto el giro se quedaría encendido.
-  const gyro = useRef<{ wanted: boolean; last: { beta: number; gamma: number } | null }>({
+  const gyro = useRef<{ wanted: boolean; last: { beta: number; gamma: number } | null; seen: boolean }>({
     wanted: false,
     last: null,
+    seen: false,
   })
 
   useEffect(() => {
@@ -228,7 +229,7 @@ export default function Remote() {
     send({ k: 'vol', v: value })
   }
 
-  // Giroscopio: con el botón pulsado, girar el móvil mueve el puntero. El
+  // Giroscopio: con el botón encendido, girar el móvil mueve el puntero. El
   // primer evento solo marca la referencia, así que no salta al empezar.
   // La ganancia es suya: girar el móvil no tiene por qué ir a la velocidad
   // a la que se desliza el dedo.
@@ -238,6 +239,10 @@ export default function Remote() {
       if (beta === null || gamma === null) return
       const previous = gyro.current.last
       gyro.current.last = { beta, gamma }
+      if (!gyro.current.seen) {
+        gyro.current.seen = true
+        setGyroMsg(null)
+      }
       if (!previous) return
       const gain = TILT * gyroSensRef.current
       const dx = (gamma - previous.gamma) * gain
@@ -249,14 +254,41 @@ export default function Remote() {
     [send],
   )
 
+  // Algunos Android solo mandan la velocidad de giro (devicemotion): se pasa
+  // a píxeles aquí, así el giro también mueve el puntero.
+  const motion = useCallback(
+    (event: DeviceMotionEvent) => {
+      const rate = event.rotationRate
+      if (!rate) return
+      const beta = rate.beta ?? 0
+      const gamma = rate.gamma ?? 0
+      if (!gyro.current.seen) {
+        gyro.current.seen = true
+        setGyroMsg(null)
+      }
+      if (Math.abs(beta) < 0.2 && Math.abs(gamma) < 0.2) return
+      const gain = TILT * gyroSensRef.current * 0.05
+      send({ k: 'ptr', dx: gamma * gain, dy: beta * gain })
+    },
+    [send],
+  )
+
   const stopGyro = useCallback(() => {
-    gyro.current = { wanted: false, last: null }
+    gyro.current = { wanted: false, last: null, seen: false }
     setGyroOn(false)
+    setGyroMsg(null)
     window.removeEventListener('deviceorientation', tilt)
     window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
-  }, [tilt])
+    window.removeEventListener('devicemotion', motion)
+  }, [tilt, motion])
 
   const startGyro = async () => {
+    // Un toque enciende y otro apaga: mantener pulsado no dejaba al iPhone
+    // pedir el permiso (solo se pide dentro de un toque de verdad).
+    if (gyro.current.wanted) {
+      stopGyro()
+      return
+    }
     gyro.current.wanted = true
     const sensors = (
       window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }
@@ -264,39 +296,44 @@ export default function Remote() {
     if (!sensors) {
       gyro.current.wanted = false
       setGyroMsg(
-        'Este navegador no da el sensor de giro. Abre el enlace del mando en Chrome (Android) o Safari (iPhone).',
+        'Este navegador no tiene sensor de giro. Abre el mando en Chrome (Android) o Safari (iPhone), no dentro de otra app.',
       )
       return
     }
-    // iOS pide permiso dentro de un toque: este botón lo es. Una vez negado,
-    // sigue negado hasta que se cambie a mano en los ajustes del sitio.
+    // iOS pide permiso dentro de un toque: este botón es un clic. Una vez
+    // negado, sigue negado hasta que se cambie a mano en los ajustes del sitio.
     if (typeof sensors.requestPermission === 'function') {
       try {
         const state = await sensors.requestPermission()
         if (state !== 'granted') {
           gyro.current.wanted = false
           setGyroMsg(
-            'Movimiento bloqueado. En Safari: «aA» → Ajustes del sitio web → Movimiento y orientación → Permitir. Luego vuelve a mantener «Giro».',
+            'El iPhone no ha dado el permiso. Ajustes → Safari → Movimiento y orientación → Permitir, y recarga.',
           )
           return
         }
       } catch {
         gyro.current.wanted = false
-        setGyroMsg(
-          'iOS no ha dado el permiso. Recarga la página, mantén «Giro» otra vez y elige Permitir.',
-        )
+        setGyroMsg('iOS no ha mostrado el permiso. Recarga la página y vuelve a tocar «Giro».')
         return
       }
     }
-    // Si el dedo se levantó mientras iOS preguntaba, no se enciende nada.
     if (!gyro.current.wanted) return
-    gyro.current.last = null
+    gyro.current = { wanted: true, last: null, seen: false }
     setGyroOn(true)
-    setGyroMsg(null)
+    setGyroMsg('Girando…')
     window.addEventListener('deviceorientation', tilt)
     // Algunos Android solo mandan el absoluto: los dos a la vez no duplican
     // el movimiento porque dos eventos iguales dan 0.
     window.addEventListener('deviceorientationabsolute', tilt as EventListener)
+    window.addEventListener('devicemotion', motion)
+    // Si en un segundo no llega nada, se dice: no se finge que funciona.
+    window.setTimeout(() => {
+      if (!gyro.current.wanted || gyro.current.seen) return
+      setGyroMsg(
+        'El móvil no manda el giro (ni orientación ni velocidad). Ábrelo en Chrome o Safari, no dentro de otra app, y en iPhone permite Movimiento en Ajustes → Safari.',
+      )
+    }, 1200)
   }
 
   // El teclado manda lo que se escribe letra a letra, sin enviar el campo
@@ -429,10 +466,11 @@ export default function Remote() {
     return () => {
       window.removeEventListener('deviceorientation', tilt)
       window.removeEventListener('deviceorientationabsolute', tilt as EventListener)
+      window.removeEventListener('devicemotion', motion)
       stopHold()
       streamRef.current?.getTracks().forEach((track) => track.stop())
     }
-  }, [tilt])
+  }, [tilt, motion])
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     try {
@@ -657,13 +695,11 @@ export default function Remote() {
           <button
             type="button"
             className={`gyro${gyroOn ? ' is-on' : ''}`}
-            onPointerDown={() => void startGyro()}
-            onPointerUp={stopGyro}
-            onPointerCancel={stopGyro}
-            onPointerLeave={stopGyro}
-            aria-label="Mantén pulsado y mueve el móvil para mover el puntero"
+            onClick={() => void startGyro()}
+            aria-pressed={gyroOn}
+            aria-label="Enciende o apaga el giro del móvil"
           >
-            Giro <span>{gyroOn ? 'mueve el móvil' : 'mantén y mueve'}</span>
+            Giro <span>{gyroOn ? 'encendido · toca para parar' : 'toca para encender'}</span>
           </button>
           {gyroMsg && <p className="gyro-msg">{gyroMsg}</p>}
         </>
