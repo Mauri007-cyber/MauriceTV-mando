@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import jsQR from 'jsqr'
 import { APPS } from './apps'
+import { giroAPuntero, ritmoAPuntero } from './giro.mjs'
 import { rememberRoom, rememberedRoom, startRoom } from './room'
 import type { Command, Focus, Room } from './room'
 
@@ -66,6 +67,12 @@ export default function Remote() {
   const [scrollDir, setScrollDir] = useState(0)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
+  // Código de sala a mano: el QR de la tele no siempre se deja leer.
+  const [code, setCode] = useState('')
+  // Zoom de la cámara: el QR sale pequeño de lejos y hay que poder acercarlo.
+  const [zoom, setZoom] = useState(2)
+  const [zoomMax, setZoomMax] = useState(4)
+  const [zoomFisico, setZoomFisico] = useState(false)
   // Campo con el foco en la tele: dice donde escribe el mando.
   const [focus, setFocus] = useState<Focus | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
@@ -86,6 +93,8 @@ export default function Remote() {
   const gyroSensRef = useRef(gyroSens)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  // Cuánto se recorta el centro al leer (si la cámara no tiene zoom propio).
+  const zoomRef = useRef(2)
   const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
   // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
   // después de soltar, así que sin esto el giro se quedaría encendido.
@@ -222,13 +231,6 @@ export default function Remote() {
     holdTimer.current = null
   }
 
-  const media = (value: 'play' | 'pause') => {
-    setLast(value)
-    setPlaying(value === 'play')
-    buzz()
-    send({ k: 'media', v: value })
-  }
-
   // Volumen del sistema de la tele, no el del reproductor de la web.
   const volume = (value: 'up' | 'down' | 'mute') => {
     buzz()
@@ -251,9 +253,8 @@ export default function Remote() {
         setGyroMsg(null)
       }
       if (!previous) return
-      const gain = TILT * gyroSensRef.current
-      const dx = (gamma - previous.gamma) * gain
-      const dy = (beta - previous.beta) * gain
+      // El móvil cuenta el giro al revés que la mano: subirlo bajaba el puntero.
+      const { dx, dy } = giroAPuntero(previous, { beta, gamma }, TILT * gyroSensRef.current)
       // Dos eventos iguales (al escuchar también el absoluto) dan 0 y no suman.
       if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
       send({ k: 'ptr', dx, dy })
@@ -274,8 +275,9 @@ export default function Remote() {
         setGyroMsg(null)
       }
       if (Math.abs(beta) < 0.2 && Math.abs(gamma) < 0.2) return
-      const gain = TILT * gyroSensRef.current * 0.05
-      send({ k: 'ptr', dx: gamma * gain, dy: beta * gain })
+      // El mismo sentido que el giroscopio: los dos mueven el puntero al derecho.
+      const { dx, dy } = ritmoAPuntero({ beta, gamma }, TILT * gyroSensRef.current * 0.05)
+      send({ k: 'ptr', dx, dy })
     },
     [send],
   )
@@ -376,6 +378,18 @@ export default function Remote() {
     setCamera(false)
   }
 
+  // Acerca el zoom de verdad si la cámara lo tiene; si no, amplía el recorte
+  // del centro al leer el QR.
+  const changeZoom = (value: number) => {
+    setZoom(value)
+    if (!zoomFisico) {
+      zoomRef.current = value
+      return
+    }
+    const track = streamRef.current?.getVideoTracks()[0]
+    void track?.applyConstraints({ advanced: [{ zoom: value } as never] }).catch(() => {})
+  }
+
   // Cámara en vivo: lee el QR sin sacar una foto, un fotograma cada ~220 ms.
   const openCamera = async () => {
     closeCamera()
@@ -385,13 +399,38 @@ export default function Remote() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
       })
       streamRef.current = stream
       setScanMsg(null)
       setCamera(true)
+      // Si la cámara tiene zoom de verdad, se usa (amplía los píxeles de al
+      // lado, no solo el recorte); si no, el recorte del centro hace lo mismo.
+      const track = stream.getVideoTracks()[0]
+      const caps = track?.getCapabilities?.() as { zoom?: { max?: number } } | undefined
+      const max = Number(caps?.zoom?.max ?? 1)
+      if (track && max > 1) {
+        setZoomFisico(true)
+        setZoomMax(max)
+        const inicial = Math.min(max, 2)
+        setZoom(inicial)
+        void track
+          .applyConstraints({
+            advanced: [{ zoom: inicial } as never, { focusMode: 'continuous' } as never],
+          })
+          .catch(() => {})
+      } else {
+        setZoomFisico(false)
+        setZoomMax(4)
+        setZoom(2)
+        zoomRef.current = 2
+      }
     } catch {
-      setScanMsg('No se pudo abrir la cámara. Da permiso o usa «Con una foto».')
+      setScanMsg('No se pudo abrir la cámara. Da permiso, o entra con el código de sala.')
     }
   }
 
@@ -409,13 +448,19 @@ export default function Remote() {
     const loop = (now: number) => {
       if (now - last > 220 && video.videoWidth && context) {
         last = now
-        // Un fotograma de 640 px sobra para leer un QR y cuesta una cuarta
-        // parte que el de la cámara entera: el móvil no se calienta ni pierde
+        // Se recorta el centro según el zoom (si la cámara no tiene uno
+        // propio): un QR lejos se ve al doble. El fotograma que se lee sigue
+        // siendo de 800 px como mucho, así el móvil no se calienta ni pierde
         // fotogramas.
-        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
-        canvas.width = Math.round(video.videoWidth * scale)
-        canvas.height = Math.round(video.videoHeight * scale)
-        context.drawImage(video, 0, 0, canvas.width, canvas.height)
+        const zoom = zoomRef.current
+        const ancho = video.videoWidth / zoom
+        const alto = video.videoHeight / zoom
+        const x = (video.videoWidth - ancho) / 2
+        const y = (video.videoHeight - alto) / 2
+        const scale = Math.min(1, 800 / Math.max(ancho, alto))
+        canvas.width = Math.round(ancho * scale)
+        canvas.height = Math.round(alto * scale)
+        context.drawImage(video, x, y, ancho, alto, 0, 0, canvas.width, canvas.height)
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
         const code = jsQR(pixels.data, pixels.width, pixels.height)
         const room = code ? roomFromQr(code.data) : null
@@ -531,8 +576,10 @@ export default function Remote() {
     setTouched(false)
     if (tapped) {
       buzz(14)
-      setLast('clic')
-      send({ k: 'click' })
+      setLast('elegir')
+      // Un toque elige el mundo con el foco: el puntero puede estar en otra
+      // parte y un clic ahí no seleccionaría nada.
+      send({ k: 'key', v: 'Enter' })
     }
   }
 
@@ -557,6 +604,19 @@ export default function Remote() {
       <video ref={videoRef} playsInline muted />
       <span className="camera-frame" aria-hidden="true" />
       <p className="camera-hint">Apunta al QR de la tele</p>
+      <label className="camera-zoom">
+        <span aria-hidden="true">Zoom</span>
+        <input
+          type="range"
+          min={1}
+          max={zoomMax}
+          step={0.25}
+          value={zoom}
+          onChange={(event) => changeZoom(Number(event.target.value))}
+          aria-label="Zoom de la cámara para leer el QR"
+        />
+        <b>{zoom.toFixed(1)}×</b>
+      </label>
       <button type="button" onClick={closeCamera}>
         Cancelar
       </button>
@@ -610,6 +670,30 @@ export default function Remote() {
           </button>
           {fileScan}
         </div>
+        <p className="or">o entra con el código que sale en la tele</p>
+        <form
+          className="join"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const room = roomFromQr(code.trim().toLowerCase())
+            if (!room) {
+              setScanMsg('El código tiene de 8 a 20 letras o números')
+              return
+            }
+            joinRoom(room)
+          }}
+        >
+          <input
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="Código de sala"
+            aria-label="Código de sala de la tele"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+          />
+          <button type="submit">Entrar</button>
+        </form>
         {scanMsg && <p className="scan-msg">{scanMsg}</p>}
         {cameraView}
       </main>
@@ -849,15 +933,15 @@ export default function Remote() {
         </button>
       </form>
 
+      {/* Play y Pausa no funcionan en todas las apps: fuera. El estado lo dice
+          la tele, y el toque en el centro del touchpad sigue pausando el vídeo. */}
       <div className="media">
-        <button type="button" onClick={() => media('play')}>
-          Play
-        </button>
-        <button type="button" onClick={() => media('pause')}>
-          Pausa
-        </button>
         <span className={`media-state${playing ? ' is-on' : ''}`}>
-          {playing === null ? 'Sin datos' : playing ? 'Suena' : 'En pausa'}
+          {playing === null
+            ? 'Sin datos de la tele'
+            : playing
+              ? 'La tele está reproduciendo'
+              : 'La tele está en pausa'}
         </span>
       </div>
 
@@ -887,9 +971,6 @@ export default function Remote() {
         </button>
         <button type="button" className="action" onClick={() => press('Backspace', 'atrás')}>
           Atrás
-        </button>
-        <button type="button" className="action action--ok" onClick={() => press('Enter', 'ok')}>
-          Elegir
         </button>
       </div>
 
