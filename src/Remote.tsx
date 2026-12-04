@@ -100,10 +100,18 @@ export default function Remote() {
   const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
   // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
   // después de soltar, así que sin esto el giro se quedaría encendido.
-  const gyro = useRef<{ wanted: boolean; last: { beta: number; gamma: number } | null; seen: boolean }>({
+  const gyro = useRef<{
+    wanted: boolean
+    last: { beta: number; gamma: number } | null
+    seen: boolean
+    // Quién mueve el puntero: si el móvil manda giro y velocidad de giro, las
+    // dos fuentes no suman (el puntero iría al doble).
+    origen: 'giro' | 'ritmo' | null
+  }>({
     wanted: false,
     last: null,
     seen: false,
+    origen: null,
   })
 
   useEffect(() => {
@@ -259,6 +267,9 @@ export default function Remote() {
       const { dx, dy } = giroAPuntero(previous, { beta, gamma }, TILT * gyroSensRef.current)
       // Dos eventos iguales (al escuchar también el absoluto) dan 0 y no suman.
       if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
+      // Si ya manda la velocidad de giro, no se suman las dos fuentes.
+      if (gyro.current.origen === 'ritmo') return
+      gyro.current.origen = 'giro'
       send({ k: 'ptr', dx, dy })
     },
     [send],
@@ -279,13 +290,16 @@ export default function Remote() {
       if (Math.abs(beta) < 0.2 && Math.abs(gamma) < 0.2) return
       // El mismo sentido que el giroscopio: los dos mueven el puntero al derecho.
       const { dx, dy } = ritmoAPuntero({ beta, gamma }, TILT * gyroSensRef.current * 0.05)
+      // Una sola fuente mueve el puntero: si ya va el giroscopio, no suma.
+      if (gyro.current.origen === 'giro') return
+      gyro.current.origen = 'ritmo'
       send({ k: 'ptr', dx, dy })
     },
     [send],
   )
 
   const stopGyro = useCallback(() => {
-    gyro.current = { wanted: false, last: null, seen: false }
+    gyro.current = { wanted: false, last: null, seen: false, origen: null }
     setGyroOn(false)
     setGyroMsg(null)
     window.removeEventListener('deviceorientation', tilt)
@@ -330,7 +344,7 @@ export default function Remote() {
       }
     }
     if (!gyro.current.wanted) return
-    gyro.current = { wanted: true, last: null, seen: false }
+    gyro.current = { wanted: true, last: null, seen: false, origen: null }
     setGyroOn(true)
     setGyroMsg('Girando…')
     window.addEventListener('deviceorientation', tilt)
@@ -420,6 +434,8 @@ export default function Remote() {
         setZoomMax(max)
         const inicial = Math.min(max, 1)
         setZoom(inicial)
+        // El recorte de una sesión anterior no se suma al zoom de la cámara.
+        zoomRef.current = 1
         void track
           .applyConstraints({
             advanced: [{ zoom: inicial } as never, { focusMode: 'continuous' } as never],
@@ -578,10 +594,10 @@ export default function Remote() {
     setTouched(false)
     if (tapped) {
       buzz(14)
-      setLast('elegir')
-      // Un toque elige el mundo con el foco: el puntero puede estar en otra
-      // parte y un clic ahí no seleccionaría nada.
-      send({ k: 'key', v: 'Enter' })
+      setLast('clic')
+      // Un toque hace clic donde está el puntero; si no se ha movido, el panel
+      // elige el mundo con el foco (así se selecciona sin apuntar).
+      send({ k: 'click' })
     }
   }
 

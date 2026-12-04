@@ -86,8 +86,17 @@ test('fuera Play, Pausa y Elegir: no funcionaban en todas las apps', () => {
   assert.doesNotMatch(remoto, /onClick=\{\(\) => media\('play'\)\}/)
   assert.doesNotMatch(remoto, /action--ok/)
   assert.doesNotMatch(remoto, />\s*Elegir\s*</)
-  // El touchpad ya selecciona: un toque elige el mundo con el foco.
-  assert.match(remoto, /send\(\{ k: 'key', v: 'Enter' \}\)/)
+  // El touchpad ya selecciona: el toque manda el clic donde está el puntero y
+  // la tele elige el mundo con el foco si el dedo no se movió.
+  assert.match(remoto, /setLast\('clic'\)[\s\S]{0,220}send\(\{ k: 'click' \}\)/)
+})
+
+test('el giro y la velocidad de giro no suman el doble', () => {
+  // Algunos Android mandan las dos fuentes: solo una mueve el puntero.
+  assert.match(remoto, /if \(gyro\.current\.origen === 'ritmo'\) return/)
+  assert.match(remoto, /if \(gyro\.current\.origen === 'giro'\) return/)
+  // Y el recorte de una sesión anterior no se suma al zoom de la cámara.
+  assert.match(remoto, /const inicial = Math.min\(max, 1\)[\s\S]{0,200}zoomRef\.current = 1/)
 })
 
 test('el escáner arranca a 1× y no pierde códigos descentrados', () => {

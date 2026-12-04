@@ -50,6 +50,9 @@ export function atarElastico(elemento) {
   let brutoX = 0
   let brutoY = 0
   let soltar = 0
+  // La vuelta tiene su propio temporizador: si llega un gesto nuevo antes de
+  // que termine, no puede borrarle el origen a mitad del estiramiento.
+  let vuelta = 0
 
   const aplicar = (x, y) => {
     const ancho = Math.max(1, marco.clientWidth)
@@ -65,7 +68,8 @@ export function atarElastico(elemento) {
     brutoY = 0
     marco.style.transition = `transform ${VUELTA_MS}ms cubic-bezier(.22, 1, .36, 1)`
     marco.style.transform = ''
-    setTimeout(() => {
+    clearTimeout(vuelta)
+    vuelta = setTimeout(() => {
       marco.style.transition = ''
       marco.style.transformOrigin = ''
     }, VUELTA_MS)
@@ -79,6 +83,7 @@ export function atarElastico(elemento) {
     const dx = evento.deltaX
     const dy = evento.deltaY
     if (!dx && !dy) return
+    clearTimeout(vuelta)
     marco.style.transition = ''
     // Con signo: volver sobre lo andado deshace el estiramiento al momento.
     brutoX = Math.max(-MAXIMO, Math.min(MAXIMO, brutoX + dx))
@@ -92,6 +97,7 @@ export function atarElastico(elemento) {
   return () => {
     elemento.removeEventListener('wheel', empujar)
     clearTimeout(soltar)
+    clearTimeout(vuelta)
     marco.style.transition = ''
     marco.style.transform = ''
     marco.style.transformOrigin = ''
