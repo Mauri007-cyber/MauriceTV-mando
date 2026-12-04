@@ -43,3 +43,16 @@ test('el mando enciende la piel solo si el panel se lo dice', () => {
   assert.match(sala, /onSkin\?: \(on: boolean\) => void/)
   assert.match(sala, /message\.t === 'skin'/)
 })
+
+test('el esqueleto de los mini mundos y el estiramiento del borde', async () => {
+  const { estirar } = await import('../src/elastico.mjs')
+  assert.equal(estirar(0), 0)
+  assert.ok(estirar(30) > 0 && estirar(3000) > estirar(30))
+  const remote = readFileSync(join(src, 'Remote.tsx'), 'utf8')
+  assert.match(remote, /<div className=\{`apps\$\{logosListos \? ' is-listo' : ''\}`\}>/)
+  assert.match(remote, /import\('\.\/elastico\.mjs'\)/)
+  const css = readFileSync(join(src, 'styles.css'), 'utf8')
+  assert.match(css, /\.apps:not\(\.is-listo\) \.app__logo::after/)
+  assert.match(css, /prefers-reduced-motion/)
+  assert.match(css, /\.remote \{\n  overscroll-behavior: none;/)
+})

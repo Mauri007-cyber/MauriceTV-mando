@@ -834,3 +834,44 @@ button {
   font-size: 13px;
   font-weight: 600;
 }
+
+/* El hueco del logo brilla hasta que llegan los SVG de los mini mundos. */
+.apps:not(.is-listo) .app__logo {
+  -webkit-mask-image: none;
+  mask-image: none;
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.apps:not(.is-listo) .app__logo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.16) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: esqueleto 1.2s ease-in-out infinite;
+}
+
+@keyframes esqueleto {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* El mando se estira en el borde, no rebota la pagina. */
+.remote {
+  overscroll-behavior: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apps:not(.is-listo) .app__logo::after {
+    animation: none;
+  }
+}

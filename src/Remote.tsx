@@ -563,6 +563,35 @@ export default function Remote() {
     </div>
   )
 
+  // Los logos de los mini mundos llegan como SVG: hasta que estan, su hueco
+  // brilla con un esqueleto en vez de dejar ocho huecos vacios.
+  const [logosListos, setLogosListos] = useState(false)
+  useEffect(() => {
+    let vivos = 0
+    const imagenes = APPS.map((app) => {
+      const imagen = new Image()
+      imagen.onload = imagen.onerror = () => {
+        vivos += 1
+        if (vivos >= APPS.length) setLogosListos(true)
+      }
+      imagen.src = app.logo
+      return imagen
+    })
+    return () => {
+      for (const imagen of imagenes) imagen.onload = imagen.onerror = null
+    }
+  }, [])
+
+  // El mando tambien se estira en el borde, como la tele.
+  useEffect(() => {
+    let soltar: (() => void) | undefined
+    void import('./elastico.mjs').then(({ atarElastico }) => {
+      const raiz = document.querySelector<HTMLElement>('.remote:not(.remote--empty)')
+      if (raiz) soltar = atarElastico(raiz)
+    })
+    return () => soltar?.()
+  }, [config])
+
   if (!config) {
     return (
       <main className="remote remote--empty">
@@ -746,7 +775,7 @@ export default function Remote() {
       )}
 
       {mode === 'apps' && (
-        <div className="apps">
+        <div className={`apps${logosListos ? ' is-listo' : ''}`}>
           {APPS.map((app) => (
             <button
               key={app.id}
