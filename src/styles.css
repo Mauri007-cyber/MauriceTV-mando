@@ -437,24 +437,37 @@ button {
   align-content: start;
 }
 
+/* Cada app es el mismo mundo que su tarjeta en la tele, en pequeño: el color
+   de la marca arriba a la derecha y el logo en blanco encima. */
 .app {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 60px;
-  padding: 0 12px;
-  border-radius: 12px;
+  padding: 8px 12px;
+  border-radius: 14px;
   border: 1px solid var(--line);
-  background: var(--glass);
+  background:
+    radial-gradient(
+      120% 110% at 100% 0%,
+      color-mix(in srgb, var(--marca, var(--cyan)) 28%, transparent),
+      transparent 64%
+    ),
+    var(--glass);
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
 }
 
-.app img {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
+.app__logo {
+  flex: 0 0 auto;
+  /* Ancho fijo y `contain`: Prime Video (3,26:1) necesita más ancho que alto. */
+  width: 40px;
+  height: 26px;
+  background: #fff;
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.5));
 }
 
 /* Donde escribe el mando, segun el foco de la tele. */

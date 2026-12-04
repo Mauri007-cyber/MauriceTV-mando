@@ -70,8 +70,8 @@ export default function Remote() {
   const [focus, setFocus] = useState<Focus | null>(null)
   // Las mismas letras del arranque de la tele, al abrir el mando.
   const [intro, setIntro] = useState(true)
-  // Piel nueva: la enciende el interruptor de Ajustes del panel y llega por el
-  // canal, porque el mando es otro origen.
+  // Piel nueva: la manda el panel por el canal, siempre, porque el mando es
+  // otro origen.
   const [piel, setPiel] = useState(false)
 
   const roomRef = useRef<Room | null>(null)
@@ -746,13 +746,19 @@ export default function Remote() {
               key={app.id}
               type="button"
               className="app"
+              style={{ ['--marca' as string]: app.marca }}
               onClick={() => {
                 buzz()
                 setLast(`abrir ${app.name}`)
                 send({ k: 'app', id: app.id })
               }}
             >
-              <img src={app.logo} alt="" width={20} height={20} />
+              {/* El logo va como máscara: toma la forma del SVG y el color del texto. */}
+              <i
+                className="app__logo"
+                aria-hidden="true"
+                style={{ ['--logo' as string]: `url(${app.logo})` }}
+              />
               <span>{app.name}</span>
             </button>
           ))}

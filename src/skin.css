@@ -24,7 +24,6 @@
 .remote--piel .tabs,
 .remote--piel .senses,
 .remote--piel .gyro,
-.remote--piel .app,
 .remote--piel .typebar input,
 .remote--piel .type-key,
 .remote--piel .vol button {
@@ -78,8 +77,17 @@
   background: rgba(94, 231, 255, 0.1);
 }
 
+/* La app lleva el color de su mundo: la piel solo le pone el cristal debajo. */
 .remote--piel .app {
   min-height: 58px;
+  border-color: color-mix(in srgb, var(--marca, var(--cyan)) 34%, var(--piel-linea));
+  background:
+    radial-gradient(
+      120% 110% at 100% 0%,
+      color-mix(in srgb, var(--marca, var(--cyan)) 30%, transparent),
+      transparent 64%
+    ),
+    var(--piel-sup);
 }
 
 /* Play/Pausa mantiene el cian; el volumen se queda en gris como el resto. */
