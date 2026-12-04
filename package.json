@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/logos.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/logos.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview"

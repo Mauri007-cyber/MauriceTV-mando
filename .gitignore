@@ -1,5 +1,3 @@
-node_modules
-dist
-.vercel
-.DS_Store
-*.local
+
+# Logos de los mundos: los genera scripts/logos.mjs en predev/prebuild.
+public/logos/mundos/

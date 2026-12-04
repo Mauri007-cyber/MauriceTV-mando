@@ -28,6 +28,8 @@ export type RoomHandlers = {
   onFocus?: (focus: Focus | null) => void
   // La piel la manda el panel por el canal, no este movil.
   onSkin?: (on: boolean) => void
+  // Color del mundo enfocado en la tele: el mando tiñe su núcleo con él.
+  onTinte?: (app: string, color: string) => void
   onRemotes?: (count: number) => void
   onLive?: (live: boolean) => void
   onDebug?: (text: string) => void
@@ -135,10 +137,20 @@ export function startRoom(_role: 'panel' | 'mando', room: string, handlers: Room
     next.on('data', (raw) => {
       heardAt = Date.now()
       awaiting = false
-      const message = raw as { t?: string; on?: boolean; f?: Focus | null }
+      const message = raw as {
+        t?: string
+        on?: boolean
+        f?: Focus | null
+        app?: string
+        color?: string
+      }
       if (message.t === 'state' && typeof message.on === 'boolean') handlers.onState?.(message.on)
       if (message.t === 'skin' && typeof message.on === 'boolean') handlers.onSkin?.(message.on)
       if (message.t === 'focus') handlers.onFocus?.(message.f ?? null)
+      // Un panel viejo no manda tinte y el mando se queda con el cian de casa.
+      if (message.t === 'tinte' && typeof message.color === 'string') {
+        handlers.onTinte?.(String(message.app ?? ''), message.color)
+      }
     })
     next.on('close', lost)
     next.on('error', lost)

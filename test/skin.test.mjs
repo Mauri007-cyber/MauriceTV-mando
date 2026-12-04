@@ -26,6 +26,16 @@ test('cada regla de la piel cuelga de .remote--piel', () => {
   assert.deepEqual(sueltas, [], `reglas de la piel sin .remote--piel: ${sueltas.join(' | ')}`)
 })
 
+test('el mando se tine con el color del mundo que tiene el foco', () => {
+  assert.match(remoto, /onTinte: \(_app, color\) => setTinte\(color\)/)
+  assert.match(sala, /message\.t === 'tinte'/)
+  assert.match(remoto, /\['--tinte' as string\]: tinte \?\? 'transparent'/)
+})
+
+test('la piel del mando no toca el touchpad ni los controles', () => {
+  assert.match(piel, /\.remote--piel \.app \{/)
+})
+
 test('el mando enciende la piel solo si el panel se lo dice', () => {
   assert.match(remoto, /const \[piel, setPiel\] = useState\(false\)/)
   assert.match(remoto, /onSkin: setPiel/)

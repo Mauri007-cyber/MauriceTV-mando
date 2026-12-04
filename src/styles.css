@@ -42,6 +42,8 @@ button {
 }
 
 .remote {
+  /* Lo pone el panel: el color del mundo enfocado en la tele. */
+  --tinte: transparent;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -188,6 +190,18 @@ button {
 .status.is-on {
   color: var(--cyan);
   border-color: rgba(94, 231, 255, 0.45);
+}
+
+/* El mando dice en qué mundo está la tele sin mirarla: un filo de color arriba
+   y el punto de estado del mismo color. */
+.remote::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--tinte), transparent);
+  opacity: 0.9;
+  pointer-events: none;
 }
 
 .status.is-on .dot {

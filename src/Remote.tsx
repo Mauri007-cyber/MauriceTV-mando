@@ -73,6 +73,8 @@ export default function Remote() {
   // Piel nueva: la manda el panel por el canal, siempre, porque el mando es
   // otro origen.
   const [piel, setPiel] = useState(false)
+  // Color del mundo que tiene el foco en la tele (lo manda el panel).
+  const [tinte, setTinte] = useState<string | null>(null)
 
   const roomRef = useRef<Room | null>(null)
   const knobRef = useRef<HTMLSpanElement | null>(null)
@@ -100,6 +102,7 @@ export default function Remote() {
       onState: setPlaying,
       onFocus: setFocus,
       onSkin: setPiel,
+      onTinte: (_app, color) => setTinte(color),
       onDebug: setDiag,
     })
     roomRef.current = session
@@ -585,7 +588,10 @@ export default function Remote() {
   }
 
   return (
-    <main className={`remote${piel ? ' remote--piel' : ''}`}>
+    <main
+      className={`remote${piel ? ' remote--piel' : ''}`}
+      style={{ ['--tinte' as string]: tinte ?? 'transparent' }}
+    >
       <header className="head">
         <p className="brandline">
           <span className="wordmark">MauriceTV</span>
