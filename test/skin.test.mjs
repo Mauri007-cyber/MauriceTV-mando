@@ -59,15 +59,16 @@ test('el esqueleto de los mini mundos y el estiramiento del borde', async () => 
 
 test('el giro del móvil mueve el puntero al derecho', async () => {
   const { giroAPuntero, ritmoAPuntero } = await import('../src/giro.mjs')
-  // El sensor cuenta el giro al revés que la mano: subir el móvil bajaba el
-  // puntero. El signo se invierte en los dos ejes, en un solo sitio.
+  // Ahora sin negar: girar el móvil a la derecha lleva el puntero a la
+  // derecha y subirlo, arriba. Antes se negaba aquí y en la mano se notaba
+  // al revés (subir el móvil bajaba el puntero).
   const { dx, dy } = giroAPuntero({ beta: 0, gamma: 0 }, { beta: 10, gamma: 12 }, 22)
-  assert.equal(dx, -12 * 22, `el giro a los lados tiene que ir al derecho: ${dx}`)
-  assert.equal(dy, -10 * 22, `el giro de arriba abajo tiene que ir al derecho: ${dy}`)
+  assert.equal(dx, 12 * 22, `el giro a los lados tiene que ir al derecho: ${dx}`)
+  assert.equal(dy, 10 * 22, `el giro de arriba abajo tiene que ir al derecho: ${dy}`)
   // La velocidad de giro (Android) mueve en el mismo sentido que el giroscopio.
   const ritmo = ritmoAPuntero({ beta: -30, gamma: 8 }, 22)
-  assert.equal(ritmo.dx, -8 * 22)
-  assert.equal(ritmo.dy, 30 * 22)
+  assert.equal(ritmo.dx, 8 * 22)
+  assert.equal(ritmo.dy, -30 * 22)
 })
 
 test('el mando entra con el código de sala, no solo con el QR', () => {
