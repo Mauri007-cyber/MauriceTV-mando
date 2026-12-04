@@ -13,6 +13,8 @@ type Config = { s: string }
 const SENS_KEY = 'mando.sens'
 const GYRO_KEY = 'mando.gyro'
 const MODE_KEY = 'mando.mode'
+// El interruptor del giro: en alguna tele el sensor mueve el puntero al revés.
+const INVERTIR_KEY = 'mando.giro.invertir'
 // Puntero de la tele a fondo de joystick: unos 1100 px por segundo.
 const SPEED = 1100
 // Giroscopio: grados de giro a píxeles, por cada punto de su ganancia.
@@ -64,6 +66,10 @@ export default function Remote() {
   const [gyroSens, setGyroSens] = useState(() => readNumber(GYRO_KEY, 1, 0.4, 3))
   const [gyroOn, setGyroOn] = useState(false)
   const [gyroMsg, setGyroMsg] = useState<string | null>(null)
+  // «Al revés»: cambia el signo del giro y se queda guardado en el móvil.
+  const [gyroInvierte, setGyroInvierte] = useState(
+    () => localStorage.getItem(INVERTIR_KEY) === 'si',
+  )
   const [scrollDir, setScrollDir] = useState(0)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
@@ -92,6 +98,7 @@ export default function Remote() {
   const moved = useRef(0)
   const active = useRef(false)
   const gyroSensRef = useRef(gyroSens)
+  const gyroInvierteRef = useRef(gyroInvierte)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   // Cuánto se recorta el centro al leer (si la cámara no tiene zoom propio).
@@ -139,6 +146,10 @@ export default function Remote() {
   useEffect(() => {
     gyroSensRef.current = gyroSens
   }, [gyroSens])
+
+  useEffect(() => {
+    gyroInvierteRef.current = gyroInvierte
+  }, [gyroInvierte])
 
   // Al cambiar de campo en la tele, la caja del mando empieza vacía: si no, el
   // PIN de un campo se escribe en el siguiente.
@@ -207,6 +218,14 @@ export default function Remote() {
     localStorage.setItem(GYRO_KEY, String(value))
   }
 
+  // El interruptor no pide permiso ni reinicia el sensor: solo cambia el signo
+  // en lo que llega, así se puede probar con el giro ya encendido.
+  const changeGyroInvierte = (on: boolean) => {
+    setGyroInvierte(on)
+    gyroInvierteRef.current = on
+    localStorage.setItem(INVERTIR_KEY, on ? 'si' : 'no')
+  }
+
   const chooseMode = (next: Mode) => {
     setMode(next)
     localStorage.setItem(MODE_KEY, next)
@@ -264,7 +283,12 @@ export default function Remote() {
       }
       if (!previous) return
       // El móvil cuenta el giro al revés que la mano: subirlo bajaba el puntero.
-      const { dx, dy } = giroAPuntero(previous, { beta, gamma }, TILT * gyroSensRef.current)
+      const { dx, dy } = giroAPuntero(
+        previous,
+        { beta, gamma },
+        TILT * gyroSensRef.current,
+        gyroInvierteRef.current,
+      )
       // Dos eventos iguales (al escuchar también el absoluto) dan 0 y no suman.
       if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return
       // Si ya manda la velocidad de giro, no se suman las dos fuentes.
@@ -289,7 +313,11 @@ export default function Remote() {
       }
       if (Math.abs(beta) < 0.2 && Math.abs(gamma) < 0.2) return
       // El mismo sentido que el giroscopio: los dos mueven el puntero al derecho.
-      const { dx, dy } = ritmoAPuntero({ beta, gamma }, TILT * gyroSensRef.current * 0.05)
+      const { dx, dy } = ritmoAPuntero(
+        { beta, gamma },
+        TILT * gyroSensRef.current * 0.05,
+        gyroInvierteRef.current,
+      )
       // Una sola fuente mueve el puntero: si ya va el giroscopio, no suma.
       if (gyro.current.origen === 'giro') return
       gyro.current.origen = 'ritmo'
@@ -831,6 +859,16 @@ export default function Remote() {
                 aria-label="Ganancia del giroscopio"
               />
               <b>{gyroSens.toFixed(1)}×</b>
+            </label>
+            <label className="sens sens--invertir">
+              <span>Al revés</span>
+              <input
+                type="checkbox"
+                checked={gyroInvierte}
+                onChange={(event) => changeGyroInvierte(event.target.checked)}
+                aria-label="Invertir el giro: si el móvil mueve el puntero al revés"
+              />
+              <b>{gyroInvierte ? 'sí' : 'no'}</b>
             </label>
           </div>
           <button

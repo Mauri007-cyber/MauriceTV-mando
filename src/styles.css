@@ -351,6 +351,14 @@ button {
   color: var(--muted);
 }
 
+/* El interruptor del giro: una casilla, no una barra que ocupe el hueco. */
+.sens--invertir input {
+  width: 18px;
+  height: 18px;
+  justify-self: center;
+  accent-color: var(--cyan);
+}
+
 /* Giroscopio: se mantiene pulsado y el movil mueve el puntero. */
 .gyro {
   display: flex;

@@ -69,6 +69,19 @@ test('el giro del móvil mueve el puntero al derecho', async () => {
   const ritmo = ritmoAPuntero({ beta: -30, gamma: 8 }, 22)
   assert.equal(ritmo.dx, 8 * 22)
   assert.equal(ritmo.dy, -30 * 22)
+  // Por defecto va al derecho; el interruptor «Al revés» cambia el signo para
+  // la tele en la que el sensor mueve el puntero al contrario.
+  const rev = giroAPuntero({ beta: 0, gamma: 0 }, { beta: 10, gamma: 12 }, 22, true)
+  assert.equal(rev.dx, -12 * 22)
+  assert.equal(rev.dy, -10 * 22)
+  const ritmoRev = ritmoAPuntero({ beta: -30, gamma: 8 }, 22, true)
+  assert.equal(ritmoRev.dx, -8 * 22)
+  assert.equal(ritmoRev.dy, 30 * 22)
+  // El interruptor se ve en el mando y se queda guardado en el móvil.
+  assert.match(remoto, /const INVERTIR_KEY = 'mando\.giro\.invertir'/)
+  assert.match(remoto, /localStorage\.setItem\(INVERTIR_KEY, on \? 'si' : 'no'\)/)
+  assert.match(remoto, /aria-label="Invertir el giro: si el móvil mueve el puntero al revés"/)
+  assert.match(remoto, /gyroInvierteRef\.current/)
 })
 
 test('el mando entra con el código de sala, no solo con el QR', () => {
