@@ -89,3 +89,10 @@ test('fuera Play, Pausa y Elegir: no funcionaban en todas las apps', () => {
   // El touchpad ya selecciona: un toque elige el mundo con el foco.
   assert.match(remoto, /send\(\{ k: 'key', v: 'Enter' \}\)/)
 })
+
+test('el escáner arranca a 1× y no pierde códigos descentrados', () => {
+  // Con el recorte de 2× el QR descentrado se salía del leído.
+  assert.match(remoto, /const \[zoom, setZoom\] = useState\(1\)/)
+  assert.match(remoto, /const zoomRef = useRef\(1\)/)
+  assert.match(remoto, /const inicial = Math.min\(max, 1\)/)
+})

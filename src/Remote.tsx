@@ -70,7 +70,8 @@ export default function Remote() {
   // Código de sala a mano: el QR de la tele no siempre se deja leer.
   const [code, setCode] = useState('')
   // Zoom de la cámara: el QR sale pequeño de lejos y hay que poder acercarlo.
-  const [zoom, setZoom] = useState(2)
+  // Arranca a 1×: con el recorte de 2× se pierden los códigos descentrados.
+  const [zoom, setZoom] = useState(1)
   const [zoomMax, setZoomMax] = useState(4)
   const [zoomFisico, setZoomFisico] = useState(false)
   // Campo con el foco en la tele: dice donde escribe el mando.
@@ -94,7 +95,8 @@ export default function Remote() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   // Cuánto se recorta el centro al leer (si la cámara no tiene zoom propio).
-  const zoomRef = useRef(2)
+  // Empieza a 1×: el QR entero cabe y se ve aunque no esté en el centro.
+  const zoomRef = useRef(1)
   const holdTimer = useRef<{ delay: number; loop: number | null } | null>(null)
   // `wanted` es lo que pide el dedo: el permiso de iOS tarda y puede contestar
   // después de soltar, así que sin esto el giro se quedaría encendido.
@@ -416,7 +418,7 @@ export default function Remote() {
       if (track && max > 1) {
         setZoomFisico(true)
         setZoomMax(max)
-        const inicial = Math.min(max, 2)
+        const inicial = Math.min(max, 1)
         setZoom(inicial)
         void track
           .applyConstraints({
@@ -426,8 +428,8 @@ export default function Remote() {
       } else {
         setZoomFisico(false)
         setZoomMax(4)
-        setZoom(2)
-        zoomRef.current = 2
+        setZoom(1)
+        zoomRef.current = 1
       }
     } catch {
       setScanMsg('No se pudo abrir la cámara. Da permiso, o entra con el código de sala.')
