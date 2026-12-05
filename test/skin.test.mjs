@@ -59,23 +59,24 @@ test('el esqueleto de los mini mundos y el estiramiento del borde', async () => 
 
 test('el giro del móvil mueve el puntero al derecho', async () => {
   const { giroAPuntero, ritmoAPuntero } = await import('../src/giro.mjs')
-  // Ahora sin negar: girar el móvil a la derecha lleva el puntero a la
-  // derecha y subirlo, arriba. Antes se negaba aquí y en la mano se notaba
-  // al revés (subir el móvil bajaba el puntero).
+  // Los dos ejes no llevan el mismo signo: subir el móvil mueve el puntero
+  // arriba con beta tal cual, y girarlo a la derecha lo mueve a la derecha
+  // con gamma cambiado. Antes iban los dos igual (y antes los dos negados):
+  // con uno de los dos signos, arriba y abajo o los lados salían al revés.
   const { dx, dy } = giroAPuntero({ beta: 0, gamma: 0 }, { beta: 10, gamma: 12 }, 22)
-  assert.equal(dx, 12 * 22, `el giro a los lados tiene que ir al derecho: ${dx}`)
-  assert.equal(dy, 10 * 22, `el giro de arriba abajo tiene que ir al derecho: ${dy}`)
+  assert.equal(dx, -12 * 22, `girar a la derecha tiene que llevar el puntero a la derecha: ${dx}`)
+  assert.equal(dy, 10 * 22, `subir el móvil tiene que subir el puntero: ${dy}`)
   // La velocidad de giro (Android) mueve en el mismo sentido que el giroscopio.
   const ritmo = ritmoAPuntero({ beta: -30, gamma: 8 }, 22)
-  assert.equal(ritmo.dx, 8 * 22)
+  assert.equal(ritmo.dx, -8 * 22)
   assert.equal(ritmo.dy, -30 * 22)
-  // Por defecto va al derecho; el interruptor «Al revés» cambia el signo para
-  // la tele en la que el sensor mueve el puntero al contrario.
+  // Por defecto va al derecho; el interruptor «Al revés» cambia el signo de
+  // los dos ejes para la tele en la que el sensor va al contrario.
   const rev = giroAPuntero({ beta: 0, gamma: 0 }, { beta: 10, gamma: 12 }, 22, true)
-  assert.equal(rev.dx, -12 * 22)
+  assert.equal(rev.dx, 12 * 22)
   assert.equal(rev.dy, -10 * 22)
   const ritmoRev = ritmoAPuntero({ beta: -30, gamma: 8 }, 22, true)
-  assert.equal(ritmoRev.dx, -8 * 22)
+  assert.equal(ritmoRev.dx, 8 * 22)
   assert.equal(ritmoRev.dy, 30 * 22)
   // El interruptor se ve en el mando y se queda guardado en el móvil.
   assert.match(remoto, /const INVERTIR_KEY = 'mando\.giro\.invertir'/)
